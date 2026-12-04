@@ -12,7 +12,7 @@
     <a href="https://github.com/Audrey-cn/omarchy-android/issues"><img src="https://img.shields.io/github/issues/Audrey-cn/omarchy-android" alt="Issues"></a>
   </p>
   <p><strong>English</strong> | <a href="README.zh-CN.md"><strong>简体中文</strong></a></p>
-  <p><a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>Download Latest APK</strong></a> · <a href="docs/initial-install.md">Installation Guide</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
+  <p><a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>Download Latest APK</strong></a> · <a href="#always-on-pocket-server--oria"><strong>Pocket Server</strong></a> · <a href="docs/initial-install.md">Installation Guide</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 </div>
 
 ---
@@ -30,6 +30,26 @@ Every screenshot below was captured directly on real Android phones (Redmi K90 P
 | ![Microsoft Visual Studio Code ARM64 running natively on Sway Wayland](docs/assets/showcase-vscode.png) | ![OpenAI Codex / ChatGPT Desktop ARM64 running natively on Sway Wayland](docs/assets/showcase-codex-desktop.png) |
 | **Firefox + `ffmpeg` HTML5 Video &amp; Danmaku** | **Transparent Floating Keyboard &amp; Edge Handle** |
 | ![Mozilla Firefox playing Bilibili HTML5 video and danmaku on Android 17 Rootless](docs/assets/showcase-firefox-bilibili.png) | ![Linux desktop with the 0.70x transparent floating keyboard](docs/assets/showcase-floating-keyboard.png) |
+
+---
+
+## Always-On Pocket Server × Oria
+
+**By day**, your phone is a full ARM64 Arch/Ubuntu AI workstation in your pocket. **By night**, the same idle device becomes a **~3 W silent 24/7 Oria Bot-Computer** — zero fan noise, with the built-in battery acting as a UPS through short power cuts.
+
+### Topology
+
+```mermaid
+graph LR
+    PHONE["Old Android Phone (Omarchy + SSH + WayVNC + Tailscale)"] <-->|"Tailscale Mesh · coexists with Clash / FlClash (--tun=userspace-networking)"| PC["Mac / PC (Oria Remote Bot Desktop)"]
+```
+
+### Out-of-the-Box & One-Command Launch
+
+- **Pre-bundled:** current Ubuntu images ship `openssh-server`, `wayvnc`, and `tailscale` out of the box (online installs also backfill older images).
+- **One-command, OLED-safe launcher:** `./scripts/home-server-mode.sh --with-tailscale` — add `--with-vnc` to reach VNC through an SSH tunnel.
+
+**Go deeper:** **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)** (the Oria Remote Bot Desktop) · **[docs/always-on-home-server.md](docs/always-on-home-server.md)** (full setup guide) · **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)** (the launcher itself)
 
 ---
 
@@ -77,9 +97,7 @@ You need an **ARM64 Android device** with ~4.5 GB free storage for the download 
 
 [Full installation &amp; update guide](docs/initial-install.md) · [Published image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)
 
-### Optional: Always-On Pocket Server (Tailscale + Oria)
-
-Use an idle Android device as a 24/7 Oria Bot-Computer. Start the opt-in Termux launcher for SSH over Tailscale and optional VNC through an SSH tunnel. [Always-On Pocket Server guide](docs/always-on-home-server.md)
+> **Always-On Pocket Server × Oria** — idle phone → silent 24/7 Oria Bot-Computer over Tailscale; see the [flagship section](#always-on-pocket-server--oria).
 
 ### Edge-Handle Gestures &amp; Core Shortcuts
 

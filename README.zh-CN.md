@@ -12,7 +12,7 @@
     <a href="https://github.com/Audrey-cn/omarchy-android/issues"><img src="https://img.shields.io/github/issues/Audrey-cn/omarchy-android" alt="Issue 数"></a>
   </p>
   <p><a href="README.md"><strong>English</strong></a> | <strong>简体中文</strong></p>
-  <p><a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>下载最新 APK</strong></a> · <a href="docs/initial-install.md">安装指南</a> · <a href="docs/ARCHITECTURE.md">架构说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
+  <p><a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>下载最新 APK</strong></a> · <a href="#常驻口袋服务器--oria"><strong>口袋服务器</strong></a> · <a href="docs/initial-install.md">安装指南</a> · <a href="docs/ARCHITECTURE.md">架构说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
 </div>
 
 ---
@@ -30,6 +30,26 @@
 | ![VS Code ARM64 在 Sway Wayland 上原生渲染](docs/assets/showcase-vscode.png) | ![Codex / ChatGPT Desktop ARM64 在 Sway Wayland 上原生渲染](docs/assets/showcase-codex-desktop.png) |
 | **Firefox + `ffmpeg` B 站 HTML5 视频与弹幕** | **0.70× 透明悬浮键盘与贴边手柄** |
 | ![Android 17 纯非 Root 下 Firefox 流畅播放 B 站视频与弹幕](docs/assets/showcase-firefox-bilibili.png) | ![Linux 桌面上的 0.70x 透明悬浮键盘](docs/assets/showcase-floating-keyboard.png) |
+
+---
+
+## 常驻口袋服务器 × Oria
+
+**白天**，它是你口袋里的全功能 ARM64 Arch/Ubuntu AI 工作站；**夜间**，同一台闲置设备变身为 **约 3 W 静音 24/7 在线的 Oria Bot-Computer**——零风扇噪音，内置电池在短时停电时充当 UPS。
+
+### 网络拓扑
+
+```mermaid
+graph LR
+    PHONE["旧安卓手机 (Omarchy + SSH + WayVNC + Tailscale)"] <-->|"Tailscale Mesh · 与 Clash / FlClash 共存 (--tun=userspace-networking)"| PC["Mac / PC (Oria 远程 Bot 桌面)"]
+```
+
+### 开箱即用与一条命令启动
+
+- **预装到位**：当前 Ubuntu 镜像预装 `openssh-server`、`wayvnc` 与 `tailscale`（在线安装也会为旧镜像补装）。
+- **一条命令、OLED 安全启动器**：`./scripts/home-server-mode.sh --with-tailscale`——加 `--with-vnc` 即可通过 SSH 隧道访问 VNC。
+
+**深入阅读**：**[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)**（Oria 远程 Bot 桌面）· **[docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文)**（完整设置指南）· **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)**（启动器脚本）
 
 ---
 
@@ -77,9 +97,7 @@
 
 [完整安装与更新指南](docs/initial-install.md) · [公开镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)
 
-### 可选：常驻口袋服务器（Tailscale + Oria）
-
-用闲置安卓设备运行 24 小时在线的 Oria Bot-Computer。按需在 Termux 启动，通过 Tailscale 连接 SSH，也可用 SSH 隧道访问 VNC。[常驻口袋服务器指南](docs/always-on-home-server.md#简体中文)
+> **常驻口袋服务器 × Oria** —— 闲置手机变静音 24/7 Oria Bot-Computer（Tailscale 组网）；详见[旗舰章节](#常驻口袋服务器--oria)。
 
 ### 贴边手柄手势与核心快捷键
 
