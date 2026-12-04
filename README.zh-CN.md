@@ -77,6 +77,10 @@
 
 [完整安装与更新指南](docs/initial-install.md) · [公开镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)
 
+### 可选：常驻口袋服务器（Tailscale + Oria）
+
+用闲置安卓设备运行 24 小时在线的 Oria Bot-Computer。按需在 Termux 启动，通过 Tailscale 连接 SSH，也可用 SSH 隧道访问 VNC。[常驻口袋服务器指南](docs/always-on-home-server.md#简体中文)
+
 ### 贴边手柄手势与核心快捷键
 
 | 贴边手柄手势 | 功能 | 核心快捷键（`Super` / `Alt` 双修饰键） | 功能 |

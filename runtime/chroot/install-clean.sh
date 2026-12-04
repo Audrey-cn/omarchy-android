@@ -105,4 +105,9 @@ done
 printf '%s\n' "$bb" > "$base/busybox.path"
 printf '%s %s\n' "$tag" "$sha" > "$base/image.receipt"
 "$base/ubuntu-chroot.sh" /bin/bash -ec '/usr/local/bin/sway --version; /usr/local/bin/omarchy-playwright128 check'
+# An explicit local image keeps the cold install usable without networking.
+if [ -z "$image" ]; then
+    "$base/ubuntu-chroot.sh" /bin/bash -s -- --refresh < "$repo/runtime/install-network-tools.sh" ||
+        echo 'Optional Ubuntu networking setup was skipped.' >&2
+fi
 echo "Installed $base/rootfs. Start termux-x11 :0 in Termux, then run su -c $base/start-omarchy.sh. For another display pass OMARCHY_X11_DISPLAY=:N inside su -c."

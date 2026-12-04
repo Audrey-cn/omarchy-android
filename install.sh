@@ -84,6 +84,7 @@ else
   pkg update -y
   pkg install -y x11-repo tur-repo
   pkg install -y termux-x11-nightly sway pulseaudio proot-distro chromium git curl
+  pkg install -y openssh tailscale || pkg install -y openssh || true
   proot-distro install ubuntu || true
 
   echo "[2/3] Deploying Omarchy core into proot Ubuntu ..."
@@ -154,6 +155,8 @@ DESKTOP
     /usr/local/bin/omarchy-fix-desktops || true
     /usr/local/bin/omarchy-theme-engine.py set tokyo-night
   '
+  proot-distro login ubuntu -- bash -s < "$REPO_DIR/runtime/install-network-tools.sh" ||
+    echo 'Optional Ubuntu networking setup was skipped.' >&2
 
   echo "Done! Run '~/start-omarchy.sh' inside Termux to launch Omarchy (Non-Root)."
 fi

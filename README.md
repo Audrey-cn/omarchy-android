@@ -77,6 +77,10 @@ You need an **ARM64 Android device** with ~4.5 GB free storage for the download 
 
 [Full installation &amp; update guide](docs/initial-install.md) · [Published image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)
 
+### Optional: Always-On Pocket Server (Tailscale + Oria)
+
+Use an idle Android device as a 24/7 Oria Bot-Computer. Start the opt-in Termux launcher for SSH over Tailscale and optional VNC through an SSH tunnel. [Always-On Pocket Server guide](docs/always-on-home-server.md)
+
 ### Edge-Handle Gestures &amp; Core Shortcuts
 
 | Edge Handle Gesture | Action | Core Shortcut (`Super` or `Alt`) | Action |
