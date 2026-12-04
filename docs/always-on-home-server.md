@@ -6,7 +6,7 @@
 
 An idle ARM64 Android phone or tablet with 8 GB or 16 GB of RAM can run SSH jobs, lightweight services and Oria agent tasks around the clock. A fanless device is silent, and a healthy battery acts as a built-in UPS during short power cuts. Treat roughly 3 W at the wall as a planning estimate for a lightly loaded device. Measure your own setup, since the screen, radio, charger and workload affect draw.
 
-Run this mode from **Termux on the Android host**, using a checkout in Termux's private home directory. Oria connects to the Termux user and can enter an installed Ubuntu PRoot guest with `proot-distro login ubuntu`. The APK's desktop and its guest are separate. The launcher is manual, including after a reboot.
+Run the standard mode from **Termux on the Android host**, using a checkout in Termux's private home directory. Oria connects to the Termux user and can enter an installed Ubuntu PRoot guest with `proot-distro login ubuntu`. The APK's desktop and its guest are separate. The launcher is manual, including after a reboot. For phones running Clash or FlClash in VPN mode, see [Clash / Proxy VPN Coexistence & Tailscale Login](#clash--proxy-vpn-coexistence--tailscale-login).
 
 ### Android / OEM anti-sleep checklist
 
@@ -29,7 +29,7 @@ Use an OEM-supported **80% charge limit** or **bypass charging** where available
 
 1. Install the official **Tailscale Android app**, approve its VPN configuration and join the tailnet used by your Oria client. Android's VPN service supplies the TUN interface without root. Allow the SSH port in your tailnet policy. A router port forward is unnecessary. [Tailscale for Android](https://tailscale.com/docs/install/android)
 2. In Termux, run `pkg install openssh` if `sshd` is missing. Put the Oria client's **public** SSH key in `~/.ssh/authorized_keys`. Set the directory to mode `700` and the file to `600`. Keep the private key on the client. The launcher requires public-key authentication when it starts its own SSH listener. If you already run SSH on the selected port, that listener keeps its own configuration.
-3. The Termux/Ubuntu installers attempt to install optional networking tools from the configured package sources. `tailscale status` and `tailscale ip -4` query a CLI-accessible local daemon. Android's app runs its VPN separately, so those commands can fail while the VPN works. The launcher also checks `tun0` and `tailscale0`. If Android hides the interface address, copy the device's IPv4 from the app and supply it as `TAILSCALE_IP`. [Tailscale CLI reference](https://tailscale.com/docs/reference/tailscale-cli)
+3. New Ubuntu images include OpenSSH client/server, WayVNC and Tailscale. Online installs also attempt to add these packages to older images. This optional package step can fail without aborting the installation. To start the guest’s OpenSSH server manually, first generate its device-specific host keys with `ssh-keygen -A`. `tailscale status` and `tailscale ip -4` query a CLI-accessible local daemon. Android’s app runs its VPN separately, so those commands can fail while the VPN works. The launcher also checks `tun0` and `tailscale0`. If Android hides the interface address, copy the device’s IPv4 from the app and supply it as `TAILSCALE_IP`. [Tailscale CLI reference](https://tailscale.com/docs/reference/tailscale-cli)
 
 ### Start the server and connect from Oria
 
@@ -68,6 +68,18 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5901:127.0.0.1:5901 -p 8022 u0_a
 
 If the phone uses `--vnc-port PORT`, change the forwarding destination port. If the client port is taken, use a free local port and enter that port in the viewer. [TigerVNC SSH forwarding](https://github.com/TigerVNC/tigervnc/blob/master/unix/vncserver/vncserver%40.service.in)
 
+### Clash / Proxy VPN Coexistence & Tailscale Login
+
+Clash or FlClash in VPN mode can intercept LAN traffic or its replies, making inbound LAN SSH or VNC fail. Android allows only one active VPN service per user profile. With `--with-tailscale`, the launcher starts `tailscaled --tun=userspace-networking` even when `/dev/net/tun` exists. The daemon uses regular sockets and leaves the Android VPN slot to Clash or FlClash. Its outbound traffic still needs to reach Tailscale through the active network and proxy rules. [Android VPN service](https://developer.android.com/reference/android/net/VpnService) · [Tailscale userspace networking](https://tailscale.com/docs/concepts/userspace-networking)
+
+1. From a checkout accessible inside the Ubuntu guest, run `./scripts/home-server-mode.sh --with-tailscale`. Keep that launcher running. In a chroot with a private `/run`, start it from an interactive guest shell with `./scripts/home-server-mode.sh --with-tailscale --no-screen &` and run the login commands from that same shell. The guest socket is `/run/tailscale/tailscaled.sock` and the persistent state is `/var/lib/tailscale/tailscaled.state`.
+2. Run `tailscale --socket=/run/tailscale/tailscaled.sock up --ssh` from a shell that can see the socket. If you use a Termux build that supports Tailscale SSH, copy the displayed command, which uses a socket under `$PREFIX`.
+3. On first login, the CLI prints a one-click `https://login.tailscale.com/a/...` URL and waits for you. If an agent is guiding setup, take over at this prompt. Open the printed link in your browser, sign in to the same tailnet as the Oria client, complete any MFA and approve the device. If your tailnet requires device approval, have an admin approve it. Return to the terminal once the CLI completes. [Tailscale Linux sign-in](https://tailscale.com/docs/install/linux)
+4. Run `tailscale --socket=/run/tailscale/tailscaled.sock ip -4` or use the launcher’s address after it refreshes. From a client on the same tailnet, verify `ssh -p 22 USER@TAILSCALE_IP` with the guest username your tailnet policy permits. Tailscale SSH serves port `22` on the tailnet and uses the tailnet’s network and SSH access rules. The standard Termux launcher uses OpenSSH on `8022`. [Tailscale SSH access rules](https://tailscale.com/docs/features/tailscale-ssh)
+5. In Oria, open **Settings → Pocket Server → Commands and agent guidance**. Choose **Let Oria guide first-time SSH setup** and provide the verified Tailscale address, port `22` and guest username. After connecting, the guide can identify Omarchy from the remote shell. Oria’s host probe recognizes Omarchy markers and selects direct SSH/VNC when it detects the pocket server. For desktop setup, use **Already connected? Set up desktop and Tailscale**. Keep VNC on loopback and connect through an SSH tunnel if the SSH server and policy allow forwarding.
+
+If `tailscaled` exits with `netlinkrib: permission denied` in PRoot, Android is blocking the Linux binary’s interface discovery. Userspace mode bypasses the TUN device, while the daemon still needs a build that can discover interfaces in that environment. Use a rooted chroot with access to interface information or a Tailscale build that supports both Android’s interface restrictions and Tailscale SSH. [Tailscale interface discovery issue](https://github.com/tailscale/tailscale/issues/17311)
+
 ## 简体中文
 
 闲置的 8 GB 或 16 GB ARM64 安卓手机、平板，可以全天运行 SSH 任务、轻量服务和 Oria Agent。无风扇设备运行安静，健康的内置电池能在短时停电时充当 UPS。轻负载可按插座侧约 3 W 粗估，实际功耗请用功率计测量，屏幕、网络、充电器和任务都会影响结果。
@@ -95,7 +107,7 @@ If the phone uses `--vnc-port PORT`, change the forwarding destination port. If 
 
 1. 安装官方 **Tailscale Android App**，同意 VPN 授权，和 Oria 客户端加入同一个 tailnet，并在 tailnet 策略中放行 SSH 端口。Android 的 VPN 服务提供免 Root 的 TUN 接口，无需在路由器上转发端口。[Tailscale Android 安装指南](https://tailscale.com/docs/install/android)
 2. 如果 Termux 中没有 `sshd`，运行 `pkg install openssh`。将 Oria 客户端的 SSH **公钥**加入 `~/.ssh/authorized_keys`，目录权限设为 `700`、文件权限设为 `600`，私钥留在客户端。启动器新开的 SSH 监听器要求公钥认证。指定端口已有 SSH 服务时，沿用它的配置。
-3. 安装器会从已配置的软件源尝试安装网络工具。`tailscale status` 和 `tailscale ip -4` 查询 CLI 能访问的本地守护进程。Android App 的 VPN 独立运行，即使隧道正常，CLI 也可能查询失败。启动器还会检查 `tun0` 和 `tailscale0`。若系统隐藏接口地址，可在 App 中复制本机 Tailscale IPv4 并通过 `TAILSCALE_IP` 传入。[Tailscale CLI 参考](https://tailscale.com/docs/reference/tailscale-cli)
+3. 新版 Ubuntu 镜像预装 OpenSSH 客户端和服务端、WayVNC 与 Tailscale。在线安装时也会尝试为旧镜像补装这些软件，软件源不可达时继续安装。首次手动启动 Ubuntu 内的 OpenSSH 服务前，先用 `ssh-keygen -A` 生成本机主机密钥。`tailscale status` 和 `tailscale ip -4` 查询 CLI 能访问的本地守护进程。Android App 的 VPN 独立运行，即使隧道正常，CLI 也可能查询失败。启动器还会检查 `tun0` 和 `tailscale0`。若系统隐藏接口地址，可在 App 中复制本机 Tailscale IPv4 并通过 `TAILSCALE_IP` 传入。[Tailscale CLI 参考](https://tailscale.com/docs/reference/tailscale-cli)
 
 ### 启动并从 Oria 连接
 
@@ -133,3 +145,14 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5901:127.0.0.1:5901 -p 8022 u0_a
 ```
 
 如手机使用 `--vnc-port PORT`，相应修改隧道的目标端口。如果客户端本地端口被占用，另选空闲本地端口并在 VNC 客户端中填入该端口。[TigerVNC SSH 转发说明](https://github.com/TigerVNC/tigervnc/blob/master/unix/vncserver/vncserver%40.service.in)
+
+### Clash / FlClash VPN 共存与 Tailscale 登录
+
+Clash 或 FlClash 的 VPN 模式可能接管局域网流量或回包，导致局域网 SSH、VNC 连不上。使用 `--with-tailscale` 时，`tailscaled` 通过普通套接字使用用户态网络，即使容器内有 `/dev/net/tun`，也会把 Android VPN 位置留给 Clash 或 FlClash。代理规则仍需允许 Tailscale 的出站流量。[Android VPN 服务](https://developer.android.com/reference/android/net/VpnService) · [Tailscale 用户态网络](https://tailscale.com/docs/concepts/userspace-networking)
+
+1. 在 Ubuntu 内可访问的仓库目录运行 `./scripts/home-server-mode.sh --with-tailscale` 并保持启动器运行。若 chroot 的 `/run` 独立，在交互式 shell 中用 `./scripts/home-server-mode.sh --with-tailscale --no-screen &` 启动，然后在同一 shell 中登录。
+2. 运行 `tailscale --socket=/run/tailscale/tailscaled.sock up --ssh`。如果直接在 Termux 中运行启动器，以屏幕显示的 `$PREFIX` 下的套接字路径为准。
+3. 首次登录时，命令会打印 `https://login.tailscale.com/a/...`。若有 Agent 引导，此时请手动接管，在浏览器打开链接，登录到与 Oria 客户端相同的 tailnet，完成多因素验证与设备授权。需要管理员批准设备时，等批准完成后再回到终端。
+4. 用 `tailscale --socket=/run/tailscale/tailscaled.sock ip -4` 查看地址，从同一 tailnet 的客户端以策略允许的 Ubuntu 用户名测试 `ssh -p 22 USER@TAILSCALE_IP`。在 Oria 的 **设置 → 口袋服务器 → 快捷命令与 Agent 引导** 中选择首次 SSH 引导，提供这个地址、端口和用户名。连接后，引导可以检查远端环境中的 Omarchy 标记，识别口袋服务器。
+
+若 PRoot 中出现 `netlinkrib: permission denied`，说明 Android 限制了 Linux 版守护进程获取网络接口信息。此时可使用能够读取接口信息的 Root chroot，或同时支持 Android 接口限制和 Tailscale SSH 的构建。[Tailscale 接口发现问题](https://github.com/tailscale/tailscale/issues/17311)

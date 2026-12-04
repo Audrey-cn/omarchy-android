@@ -155,6 +155,7 @@ DESKTOP
     /usr/local/bin/omarchy-fix-desktops || true
     /usr/local/bin/omarchy-theme-engine.py set tokyo-night
   '
+  echo 'Provisioning optional Ubuntu networking tools (OpenSSH client/server, WayVNC, Tailscale) ...'
   proot-distro login ubuntu -- bash -s < "$REPO_DIR/runtime/install-network-tools.sh" ||
     echo 'Optional Ubuntu networking setup was skipped.' >&2
 

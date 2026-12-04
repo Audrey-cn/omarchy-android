@@ -66,3 +66,15 @@ class HomeServerModeTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.launch("--dry-run", *args, check=False).returncode, 2)
         self.assertFalse((self.bin / "service-calls").exists())
+
+    def test_dry_run_with_tailscale_shows_login_without_starting_services(self):
+        self.env.pop("PREFIX", None)
+        self.stub("tailscaled", 'echo tailscaled >> "$HOME/service-calls"; exit 1')
+        self.stub("mkdir", 'echo mkdir >> "$HOME/service-calls"; exit 1')
+        self.stub("tailscale", 'case "$*" in *"ip -4") exit 1;; *) echo tailscale >> "$HOME/service-calls";; esac')
+        output = self.launch("--dry-run", "--with-tailscale").stdout
+        self.assertIn("userspace-networking", output)
+        self.assertIn("tailscale --socket=/run/tailscale/tailscaled.sock up --ssh", output)
+        self.assertIn("https://login.tailscale.com/a/", output)
+        self.assertNotIn("-p 8022", output)
+        self.assertFalse((self.bin / "service-calls").exists())

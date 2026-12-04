@@ -43,11 +43,13 @@ for tool in tar chroot unshare mount; do "$bb" --list | grep -qx "$tool" || fail
 zstd=$(command -v zstd || true)
 [ -n "$zstd" ] || fail 'Install zstd and add its bin directory to PATH.'
 download_bytes=0
+download_image=0
 if [ -n "$image" ]; then
     [ -f "$image" ] || fail 'Offline image is missing.'
 else
     command -v curl >/dev/null || fail 'Install curl or pass --image.'
     download_bytes=$size
+    download_image=1
 fi
 # Android mksh arithmetic can wrap at 2 GiB. Keep byte counts in awk,
 # where these integer values are exactly representable as doubles.
@@ -106,7 +108,7 @@ printf '%s\n' "$bb" > "$base/busybox.path"
 printf '%s %s\n' "$tag" "$sha" > "$base/image.receipt"
 "$base/ubuntu-chroot.sh" /bin/bash -ec '/usr/local/bin/sway --version; /usr/local/bin/omarchy-playwright128 check'
 # An explicit local image keeps the cold install usable without networking.
-if [ -z "$image" ]; then
+if [ "$download_image" = 1 ]; then
     "$base/ubuntu-chroot.sh" /bin/bash -s -- --refresh < "$repo/runtime/install-network-tools.sh" ||
         echo 'Optional Ubuntu networking setup was skipped.' >&2
 fi

@@ -90,6 +90,7 @@ jobs:
           sudo install -d "$ROOTFS/usr/share/doc/omarchy-image"
           sudo install -m644 LICENSE LICENSES.md apps/android/COPYING "$ROOTFS/usr/share/doc/omarchy-image/"
           sudo cp -r "$RUNNER_TEMP/components" "$ROOTFS/tmp/omarchy-packages"
+          sudo install -m644 runtime/install-network-tools.sh "$ROOTFS/tmp/install-network-tools.sh"
 
           sudo cp -L --remove-destination /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
           sudo mount --bind /dev "$ROOTFS/dev"
@@ -116,11 +117,13 @@ jobs:
             alacritty thunar neovim tmux btop fzf ripgrep fd-find jq \
             imv zathura zathura-pdf-poppler mpv ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav pulseaudio pulseaudio-utils \
             git gh curl wget unzip zip p7zip-full zstd xz-utils webp imagemagick \
-            openssh-client rsync tree file lsof iproute2 python3-venv \
+            rsync tree file lsof iproute2 python3-venv \
             fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu-core papirus-icon-theme librsvg2-common \
             python3 python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-gtklayershell-0.1 gir1.2-webkit2-4.1 \
             grim slurp \
             fcitx5 fcitx5-config-qt fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5
+          bash /tmp/install-network-tools.sh --required
+          record_source tailscale "$(dpkg-query -W -f='${Version}' tailscale)" https://pkgs.tailscale.com/stable/ubuntu
 
           # Activate exactly the same candidate artifacts used by installed guests.
           export OMARCHY_RUNTIME_KIND=proot-app OMARCHY_RUNTIME_API=1 OMARCHY_APK_VERSION_CODE=64
@@ -231,6 +234,8 @@ jobs:
           sudo umount "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys"
           # Chroot keeps absolute symlinks inside the guest during final cleanup.
           sudo chroot "$ROOTFS" /bin/bash -e <<'CLEAN'
+          # Each installation generates its own SSH host keys when needed.
+          rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub
           rm -f /etc/machine-id /var/lib/dbus/machine-id /var/lib/systemd/random-seed
           touch /etc/machine-id
           chmod 644 /etc/machine-id

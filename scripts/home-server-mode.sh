@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run from the Android Termux host to share its SSH and optional VNC session.
+# Run on the Android Termux host, or in an Ubuntu guest for Tailscale SSH.
 set -euo pipefail
 
 usage() {
     cat <<'USAGE'
 Usage: ./scripts/home-server-mode.sh [--ssh-port 8022] [--with-vnc] [--vnc-port 5901]
-                                    [--no-screen] [--once | --check | --dry-run]
+                                    [--with-tailscale] [--no-screen] [--once | --check | --dry-run]
 
+--with-tailscale            Use Tailscale SSH on port 22 in userspace mode.
 --no-screen                 Keep serving without redrawing the terminal.
 --once, --check, --dry-run  Print one read-only status snapshot and exit.
 TAILSCALE_IP                Optional Tailscale IPv4 override from the Android app.
@@ -17,8 +18,10 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 argument_error() { printf '%s\n' "$*" >&2; exit 2; }
 
 ssh_port=8022
+custom_ssh_port=0
 vnc_port=5901
 with_vnc=0
+with_tailscale=0
 screen=1
 snapshot=0
 while (( $# )); do
@@ -26,10 +29,16 @@ while (( $# )); do
         --ssh-port|--vnc-port)
             [[ ${2:-} =~ ^[0-9]{1,5}$ ]] && (( 10#$2 >= 1 && 10#$2 <= 65535 )) ||
                 argument_error "$1 requires a port from 1 to 65535."
-            if [[ $1 == --ssh-port ]]; then ssh_port=$((10#$2)); else vnc_port=$((10#$2)); fi
+            if [[ $1 == --ssh-port ]]; then
+                ssh_port=$((10#$2))
+                custom_ssh_port=1
+            else
+                vnc_port=$((10#$2))
+            fi
             shift
             ;;
         --with-vnc) with_vnc=1 ;;
+        --with-tailscale) with_tailscale=1 ;;
         --no-screen) screen=0 ;;
         --once|--check|--dry-run) snapshot=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -37,10 +46,27 @@ while (( $# )); do
     esac
     shift
 done
+if (( with_tailscale )); then
+    if (( custom_ssh_port && ssh_port != 22 )); then
+        argument_error 'Tailscale SSH uses port 22.'
+    fi
+    ssh_port=22
+fi
 if (( with_vnc && ssh_port == vnc_port )); then
     argument_error 'SSH and VNC must use different ports.'
 fi
 if (( snapshot )) || [[ ! -t 1 || ${TERM:-dumb} == dumb ]]; then screen=0; fi
+
+tailscale_state_dir=/var/lib/tailscale
+tailscale_run_dir=/run/tailscale
+if [[ ${PREFIX:-} == */com.termux*/files/usr && ! -r /etc/os-release ]]; then
+    tailscale_state_dir=$PREFIX/var/lib/tailscale
+    tailscale_run_dir=$PREFIX/var/run/tailscale
+fi
+tailscale_socket=$tailscale_run_dir/tailscaled.sock
+tailscale_cli=(tailscale)
+if (( with_tailscale )); then tailscale_cli+=("--socket=$tailscale_socket"); fi
+if command -v timeout >/dev/null; then tailscale_cli=(timeout 2 "${tailscale_cli[@]}"); fi
 
 is_ipv4() {
     local pattern='^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
@@ -54,7 +80,7 @@ is_tailscale_ip() {
         (( BASH_REMATCH[1] == 100 && BASH_REMATCH[2] >= 64 && BASH_REMATCH[2] <= 127 ))
 }
 
-if [[ -n ${TAILSCALE_IP:-} ]] && ! is_tailscale_ip "$TAILSCALE_IP"; then
+if (( ! with_tailscale )) && [[ -n ${TAILSCALE_IP:-} ]] && ! is_tailscale_ip "$TAILSCALE_IP"; then
     argument_error 'TAILSCALE_IP must be an IPv4 address in 100.64.0.0/10.'
 fi
 
@@ -66,13 +92,12 @@ extract_inet() {
 
 tailscale_ipv4() {
     local address=
-    if [[ -n ${TAILSCALE_IP:-} ]]; then printf '%s\n' "$TAILSCALE_IP"; return; fi
+    if (( ! with_tailscale )) && [[ -n ${TAILSCALE_IP:-} ]]; then printf '%s\n' "$TAILSCALE_IP"; return; fi
     if command -v tailscale >/dev/null; then
-        local cli=(tailscale)
-        if command -v timeout >/dev/null; then cli=(timeout 2 tailscale); fi
-        address=$("${cli[@]}" ip -4 2>/dev/null) || address=
+        address=$("${tailscale_cli[@]}" ip -4 2>/dev/null) || address=
         if is_tailscale_ip "$address"; then printf '%s\n' "$address"; return; fi
     fi
+    if (( with_tailscale )); then return 0; fi
     local interface
     for interface in tun0 tailscale0; do
         while IFS= read -r address; do
@@ -117,8 +142,17 @@ render_status() {
     printf 'Oria Pocket Server\n\n'
     printf '  Hostname      %s\n' "$host_name"
     printf '  LAN IPv4      %s\n' "${lan:-unavailable}"
-    printf '  Tailscale IP  %s\n' "${tail:-see Android Tailscale app}"
-    printf '  SSH           ssh -p %s %s@%s\n' "$ssh_port" "$ssh_user" "${tail:-${lan:-HOST}}"
+    if (( with_tailscale )); then
+        printf '  Tailscale     userspace-networking\n'
+        printf '  Tailscale IP  %s\n' "${tail:-pending login or daemon startup}"
+        if [[ -n $tail ]]; then printf '  SSH           ssh -p 22 %s@%s\n' "$ssh_user" "$tail"; fi
+        printf '  Login         From a shell with access to this socket, run:\n'
+        printf '                tailscale --socket=%q up --ssh\n' "$tailscale_socket"
+        printf '                Open the https://login.tailscale.com/a/... link if prompted.\n'
+    else
+        printf '  Tailscale IP  %s\n' "${tail:-see Android Tailscale app}"
+        printf '  SSH           ssh -p %s %s@%s\n' "$ssh_port" "$ssh_user" "${tail:-${lan:-HOST}}"
+    fi
     if (( with_vnc )); then printf '  VNC           127.0.0.1:%s via SSH tunnel\n' "$vnc_port"; fi
     printf '  RAM           %s\n  Uptime        %s\n\n' "${used:-unavailable}" "${up:-unavailable}"
     if (( snapshot )); then printf '  Read-only check. Ctrl+C stops a live session.\n'
@@ -136,16 +170,17 @@ listens_as() {
 
 ssh_pid=
 vnc_pid=
+tailscale_pid=
 sleep_pid=
 wake_locked=0
 screen_active=0
 log_dir=$(mktemp -d)
 cleanup() {
     local pid
-    for pid in "$sleep_pid" "$vnc_pid" "$ssh_pid"; do
+    for pid in "$sleep_pid" "$vnc_pid" "$ssh_pid" "$tailscale_pid"; do
         if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
     done
-    for pid in "$sleep_pid" "$vnc_pid" "$ssh_pid"; do
+    for pid in "$sleep_pid" "$vnc_pid" "$ssh_pid" "$tailscale_pid"; do
         if [[ -n $pid ]]; then wait "$pid" 2>/dev/null || true; fi
     done
     if (( screen_active )); then printf '\033[0m\033[?25h\033[?1049l'; fi
@@ -168,7 +203,30 @@ await_listener() {
     die "Could not start $prefix on port $port."
 }
 
-if ! listens_as "$ssh_port" SSH-; then
+if (( with_tailscale )); then
+    command -v tailscale >/dev/null && command -v tailscaled >/dev/null ||
+        die 'Install the tailscale package in this environment first.'
+    mkdir -p -m 700 -- "$tailscale_state_dir" "$tailscale_run_dir" ||
+        die 'Run with permission to write the Tailscale state and socket directories.'
+    # Keep concurrent launcher invocations from sharing a state file or socket.
+    exec 9>"$tailscale_state_dir/home-server.lock"
+    flock -n 9 || die 'Tailscale startup is locked by another home-server session (requires flock).'
+    if [[ -S $tailscale_socket ]] && "${tailscale_cli[@]}" status --json >/dev/null 2>&1; then
+        die "A Tailscale daemon already uses $tailscale_socket. Stop it before starting this session."
+    fi
+    tailscaled --tun=userspace-networking --state="$tailscale_state_dir/tailscaled.state" \
+        --socket="$tailscale_socket" >"$log_dir/tailscale" 2>&1 &
+    tailscale_pid=$!
+    for ((attempt=0; attempt<25; attempt++)); do
+        kill -0 "$tailscale_pid" 2>/dev/null || break
+        if [[ -S $tailscale_socket ]] && "${tailscale_cli[@]}" status --json >/dev/null 2>&1; then break; fi
+        sleep 0.2
+    done
+    if (( attempt == 25 )) || ! kill -0 "$tailscale_pid" 2>/dev/null; then
+        cat "$log_dir/tailscale" >&2
+        die 'Could not start the userspace Tailscale daemon.'
+    fi
+elif ! listens_as "$ssh_port" SSH-; then
     sshd_bin=$(command -v sshd) || die 'Install OpenSSH in Termux with pkg install openssh.'
     "$sshd_bin" -D -e -p "$ssh_port" -o AuthenticationMethods=publickey \
         >"$log_dir/ssh" 2>&1 &
@@ -209,6 +267,10 @@ while :; do
     if [[ -n $vnc_pid ]] && ! kill -0 "$vnc_pid" 2>/dev/null; then
         cat "$log_dir/vnc" >&2
         die 'The VNC listener stopped.'
+    fi
+    if [[ -n $tailscale_pid ]] && ! kill -0 "$tailscale_pid" 2>/dev/null; then
+        cat "$log_dir/tailscale" >&2
+        die 'The userspace Tailscale daemon stopped.'
     fi
     if (( screen )); then render_status; fi
 done
