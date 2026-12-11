@@ -311,7 +311,26 @@ white   = "{c[15]}"
             "on-click": "GDK_BACKEND=wayland /usr/local/bin/omarchy-panel monitor"
         },
         "custom/power": {
-            "exec": "cap=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null || echo 100); echo \"󰁹 ${cap}%\"",
+            "exec": (
+                "python3 -c \""
+                "import json; cap=None; chg=False\n"
+                "try:\n"
+                " cap=int(open('/sys/class/power_supply/battery/capacity').read().strip())\n"
+                " chg=open('/sys/class/power_supply/battery/status').read().strip().lower() in ('charging','full')\n"
+                "except Exception: pass\n"
+                "if cap is None:\n"
+                " try:\n"
+                "  d=json.load(open('/tmp/omarchy-host-status.json'))\n"
+                "  v=d.get('battery_level')\n"
+                "  cap=int(v) if v is not None else None\n"
+                "  chg=bool(d.get('battery_charging'))\n"
+                " except Exception: pass\n"
+                "if cap is None: print('󰂑 --')\n"
+                "else:\n"
+                " icons=('󰁺','󰁻','󰁼','󰁽','󰁾','󰁿','󰂀','󰂁','󰂂','󰁹')\n"
+                " ic='󰂄' if chg else icons[min(9,max(0,cap//10))]\n"
+                " print(f'{ic} {cap}%')\""
+            ),
             "interval": 15,
             "tooltip": False,
             "on-click": "GDK_BACKEND=wayland /usr/local/bin/omarchy-panel power"

@@ -283,14 +283,17 @@ class WallpaperSelfHealTests(unittest.TestCase):
         return module
 
     def test_theme_engine_ensure_bg_spawns_detached_when_missing(self):
+        import sys
+        import types
         theme_engine = self._load("theme_engine_v1029", "omarchy-theme-engine.py")
+        fake_session = types.SimpleNamespace(matching_processes=lambda names, env: [])
         with tempfile.TemporaryDirectory() as temp:
             bg = Path(temp) / "background.png"
             bg.write_bytes(b"png")
             with (
+                patch.dict(sys.modules, {"omarchy_session": fake_session}),
                 patch.object(theme_engine, "STATE_DIR", temp),
                 patch.object(theme_engine, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock", "WAYLAND_DISPLAY": "wayland-1"}),
-                patch("omarchy_session.matching_processes", return_value=[]),
                 patch.object(theme_engine.subprocess, "Popen") as popen,
             ):
                 self.assertTrue(theme_engine.ensure_bg())
@@ -301,21 +304,23 @@ class WallpaperSelfHealTests(unittest.TestCase):
             self.assertEqual(kwargs["stdin"], theme_engine.subprocess.DEVNULL)
 
     def test_deck_bridge_self_heal_watchdog_respawns_missing_swaybg_detached(self):
+        import sys
+        import types
         bridge = self._load("deck_bridge_v1029", "omarchy-deck-bridge.py")
         with tempfile.TemporaryDirectory() as temp:
             bg = Path(temp) / "background.png"
             bg.write_bytes(b"png")
             with (
+                patch.dict(sys.modules, {"omarchy_session": types.SimpleNamespace(matching_processes=lambda names, env: [])}),
                 patch.object(bridge, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock", "WAYLAND_DISPLAY": "wayland-1"}),
-                patch("omarchy_session.matching_processes", return_value=[]),
                 patch.object(bridge.subprocess, "Popen") as popen,
             ):
                 self.assertTrue(bridge._self_heal_wallpaper_once(str(bg)))
             popen.assert_called_once()
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
             with (
+                patch.dict(sys.modules, {"omarchy_session": types.SimpleNamespace(matching_processes=lambda names, env: [1234])}),
                 patch.object(bridge, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock"}),
-                patch("omarchy_session.matching_processes", return_value=[1234]),
                 patch.object(bridge.subprocess, "Popen") as popen_running,
             ):
                 self.assertFalse(bridge._self_heal_wallpaper_once(str(bg)))

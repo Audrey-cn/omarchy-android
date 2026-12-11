@@ -818,10 +818,17 @@ class OmarchyPanel(Gtk.Window):
     def build_power(self):
         self.set_size_request(310, -1)
         self.add_title("󰁹  电源与系统状态 (Power)")
-        cap = sh("cat /sys/class/power_supply/battery/capacity 2>/dev/null || echo 100")
-        stat = sh("cat /sys/class/power_supply/battery/status 2>/dev/null || echo Charging")
+        cap = sh("cat /sys/class/power_supply/battery/capacity 2>/dev/null")
+        stat = sh("cat /sys/class/power_supply/battery/status 2>/dev/null")
+        if not cap:
+            host = load_host_status()
+            lvl = host.get("battery_level")
+            if lvl is not None:
+                cap = str(lvl)
+                stat = "Charging" if host.get("battery_charging") else "Discharging"
         mem = sh("free -h | awk '/^Mem:/ {print $3 \" / \" $2}'")
-        self.add_row(f"电池电量: {cap}% ({stat})")
+        bat_txt = f"{cap}% ({stat or 'Unknown'})" if cap else "未获取 (需新版 APK 同步)"
+        self.add_row(f"电池电量: {bat_txt}")
         self.add_row(f"内存占用: {mem}", dim=True)
         self.add_btn("󰍛  打开 btop 系统监视器", lambda _: (launch_bg("alacritty -e btop --utf-force"), Gtk.main_quit()))
         self.add_btn("󰐥  打开 Omarchy 系统菜单", lambda _: (launch_bg("/usr/local/bin/omarchy-menu-ui system"), Gtk.main_quit()))
