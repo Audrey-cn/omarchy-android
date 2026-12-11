@@ -6,16 +6,22 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import com.fct.tc4.R
 import com.termux.x11.CmdEntryPointService
 import com.termux.x11.MainActivity
+import org.json.JSONObject
+import java.io.File
 
 /** Keeps the active container visible to Android while its desktop is in the background. */
 class OmarchyKeepAliveService : Service() {
@@ -26,6 +32,12 @@ class OmarchyKeepAliveService : Service() {
     }
 
     private var xserverBound = false
+    private var batteryRegistered = false
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            publishBatteryStatus(intent)
+        }
+    }
     private val xserverConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
         override fun onServiceDisconnected(name: ComponentName?) {}
@@ -75,6 +87,7 @@ class OmarchyKeepAliveService : Service() {
             return
         }
         OmarchyDesktopShutdown.serviceStarted(this)
+        registerBatteryBridge()
         try {
             xserverBound = bindService(
                 Intent(this, CmdEntryPointService::class.java),
@@ -114,8 +127,61 @@ class OmarchyKeepAliveService : Service() {
         }
     }
 
+    private fun registerBatteryBridge() {
+        if (batteryRegistered) return
+        try {
+            val sticky = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryRegistered = true
+            publishBatteryStatus(sticky)
+        } catch (error: RuntimeException) {
+            Log.w("OmarchyKeepAlive", "Battery bridge unavailable", error)
+        }
+    }
+
+    private fun unregisterBatteryBridge() {
+        if (!batteryRegistered) return
+        batteryRegistered = false
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (error: RuntimeException) {
+            Log.w("OmarchyKeepAlive", "Battery bridge unregister failed", error)
+        }
+    }
+
+    private fun publishBatteryStatus(intent: Intent?) {
+        val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val rawScale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        if (rawLevel < 0 || rawScale <= 0) return
+        val percent = ((rawLevel * 100) / rawScale).coerceIn(0, 100)
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        try {
+            val tmpDir = File(filesDir, "tmp")
+            if (!tmpDir.exists()) tmpDir.mkdirs()
+            val target = File(tmpDir, "omarchy-host-status.json")
+            val payload = if (target.isFile) {
+                try { JSONObject(target.readText()) } catch (_: Exception) { JSONObject() }
+            } else {
+                JSONObject()
+            }
+            payload.put("battery_level", percent)
+            payload.put("battery_charging", charging)
+            payload.put("battery_ts", System.currentTimeMillis() / 1000L)
+            val staged = File(tmpDir, ".omarchy-host-status.json.tmp")
+            staged.writeText(payload.toString())
+            if (!staged.renameTo(target)) {
+                target.writeText(payload.toString())
+                staged.delete()
+            }
+        } catch (error: Exception) {
+            Log.w("OmarchyKeepAlive", "Failed to publish host battery status", error)
+        }
+    }
+
     override fun onDestroy() {
         OmarchyDesktopShutdown.serviceStopped(this)
+        unregisterBatteryBridge()
         releaseXServerBinding()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

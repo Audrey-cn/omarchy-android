@@ -43,6 +43,9 @@ object UpdateChecker {
 
             val json = fetchLatestRelease()
             val tagName = json.getString("tag_name")
+            if (!tagName.startsWith("v")) {
+                return@withContext UpdateResult.UpToDate
+            }
             val latestVersion = tagName.removePrefix("v")
 
             if (compareVersions(latestVersion, currentVersion) > 0) {
