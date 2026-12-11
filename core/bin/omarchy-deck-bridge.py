@@ -175,8 +175,15 @@ def handle_key(msg):
         if code == "f": run_bg("swaymsg fullscreen toggle"); return
         if code == "t": run_bg("swaymsg floating toggle"); return
         if code == "i": run_bg("/usr/local/bin/omarchy-toggle-ime"); return
-        if code in ("1", "2", "3", "4", "5"): run_bg(f"swaymsg workspace number {code}"); return
-        if code in ("Left", "Right", "Up", "Down"): run_bg(f"swaymsg focus {code.lower()}"); return
+        if code in ("1", "2", "3", "4", "5"):
+            if shift:
+                run_bg(f"swaymsg 'move container to workspace number {code}; workspace number {code}'")
+            else:
+                run_bg(f"swaymsg workspace number {code}")
+            return
+        if code in ("Left", "Right", "Up", "Down"):
+            run_bg(f"swaymsg {'move' if shift else 'focus'} {code.lower()}")
+            return
 
     args = ["wtype"]
     if ctrl: args += ["-M", "ctrl"]
@@ -275,6 +282,11 @@ def handle_cmd(msg):
         ws = action.split("_", 1)[1]
         if ws in ("1", "2", "3", "4", "5"):
             run_bg(f"swaymsg workspace number {ws}")
+        return
+    if action.startswith("move_ws_"):
+        ws = action.split("_", 2)[2]
+        if ws in ("1", "2", "3", "4", "5"):
+            run_bg(f"swaymsg 'move container to workspace number {ws}; workspace number {ws}'")
         return
     mapping = {
         "apps": "/usr/local/bin/omarchy-menu-ui apps",

@@ -2516,7 +2516,9 @@ object OmarchyX11Overlay {
                     }
                     key.code == "MODE:sym" -> {
                         oskSymbolLayer = !oskSymbolLayer
-                        modShift = false
+                        if (!modSuper && !modCtrl && !modAlt) {
+                            modShift = false
+                        }
                         renderOskContent()
                     }
                     key.code.startsWith("CMD:") -> sendCmd(key.code.substring(4))
@@ -2686,10 +2688,29 @@ object OmarchyX11Overlay {
                 for (ws in 1..5) {
                     val w = ws.toString()
                     val wb = makeBarBtn(w, ws == activeWorkspace) {
+                        val moveWindow = modShift
                         activeWorkspace = ws
                         fullscreenActive = false
-                        sendCmd("ws_$w")
+                        if (moveWindow) {
+                            modShift = false
+                            modSuper = false
+                            refreshModButtons()
+                            sendCmd("move_ws_$w")
+                        } else {
+                            sendCmd("ws_$w")
+                        }
                         renderOskContent()
+                    }
+                    wb.setOnLongClickListener { v ->
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        activeWorkspace = ws
+                        fullscreenActive = false
+                        modShift = false
+                        modSuper = false
+                        refreshModButtons()
+                        sendCmd("move_ws_$w")
+                        renderOskContent()
+                        true
                     }
                     wb.layoutParams = LinearLayout.LayoutParams(0, dp(25), 0.58f).apply {
                         setMargins(dp(1), 0, dp(1), 0)

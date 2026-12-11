@@ -325,3 +325,23 @@ class WallpaperSelfHealTests(unittest.TestCase):
             ):
                 self.assertFalse(bridge._self_heal_wallpaper_once(str(bg)))
             popen_running.assert_not_called()
+
+    def test_deck_bridge_super_shift_and_move_ws_commands(self):
+        bridge = self._load("deck_bridge_ws_move", "omarchy-deck-bridge.py")
+        calls = []
+        with patch.object(bridge, "run_bg", side_effect=calls.append):
+            bridge.handle_key({"key": "2", "super": True, "shift": False})
+            bridge.handle_key({"key": "2", "super": True, "shift": True})
+            bridge.handle_key({"key": "Left", "super": True, "shift": False})
+            bridge.handle_key({"key": "Left", "super": True, "shift": True})
+            bridge.handle_cmd({"cmd": "move_ws_3"})
+        self.assertEqual(
+            calls,
+            [
+                "swaymsg workspace number 2",
+                "swaymsg 'move container to workspace number 2; workspace number 2'",
+                "swaymsg focus left",
+                "swaymsg move left",
+                "swaymsg 'move container to workspace number 3; workspace number 3'",
+            ],
+        )
