@@ -6,7 +6,9 @@ import tempfile
 import unittest
 
 
-LAUNCHER = Path(__file__).resolve().parents[1] / "scripts/home-server-mode.sh"
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "scripts/home-server-mode.sh"
+POCKET_SERVER = ROOT / "core/bin/omarchy-pocket-server"
 
 
 class HomeServerModeTests(unittest.TestCase):
@@ -30,9 +32,9 @@ class HomeServerModeTests(unittest.TestCase):
         path.write_text(f"#!/bin/sh\n{body}\n")
         path.chmod(0o755)
 
-    def launch(self, *args, check=True):
+    def launch(self, *args, check=True, launcher=LAUNCHER):
         return subprocess.run(
-            ["bash", LAUNCHER, *args], env=self.env, text=True,
+            ["bash", launcher, *args], env=self.env, text=True,
             capture_output=True, timeout=5, check=check,
         )
 
@@ -77,4 +79,17 @@ class HomeServerModeTests(unittest.TestCase):
         self.assertIn("tailscale --socket=/run/tailscale/tailscaled.sock up --ssh", output)
         self.assertIn("https://login.tailscale.com/a/", output)
         self.assertNotIn("-p 8022", output)
+        self.assertFalse((self.bin / "service-calls").exists())
+
+
+    def test_builtin_guest_launcher_has_read_only_tailscale_and_vnc_dry_run(self):
+        self.assertTrue(POCKET_SERVER.is_file())
+        self.assertFalse(POCKET_SERVER.is_symlink())
+        self.assertTrue(os.access(POCKET_SERVER, os.X_OK))
+        for service in ("wayvnc", "tailscaled", "mkdir"):
+            self.stub(service, f'echo {service} >> "$HOME/service-calls"; exit 1')
+        args = ("--dry-run", "--with-tailscale", "--with-vnc")
+        output = self.launch(*args, launcher=POCKET_SERVER).stdout
+        for expected in ("127.0.0.1:5901", "tailscale --socket=/run/tailscale/tailscaled.sock up --ssh"):
+            self.assertIn(expected, output)
         self.assertFalse((self.bin / "service-calls").exists())

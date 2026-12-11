@@ -13,6 +13,11 @@ export UV_LINK_MODE=copy
 
 KEY="$1"
 LABEL="${2:-$1}"
+# Normalize the v4.6 routes before package checks, dispatch and desktop repairs.
+case "$KEY" in
+    install.ai.desktop.*) KEY="install.ai.${KEY#install.ai.desktop.}" ;;
+    install.ai.cli.ollama|install.ai.cli.opencode) KEY="install.ai.${KEY#install.ai.cli.}" ;;
+esac
 APP_DIR="/root/.local/share/applications"
 ICON_DIR="/root/.local/share/icons/hicolor/256x256/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
@@ -53,7 +58,7 @@ detect_local_proxy
 ensure_apt_updated() {
     declare -F ensure_dns >/dev/null && ensure_dns
     case "$KEY" in
-        install.ai.hermes|install.ai.grok-bot|install.ai.perplexity|install.ai.antigravity|install.ai.amp|install.ai.ollama|install.ai.openclaw|install.ai.lm-studio|install.ai.herdr|install.ai.t3-code|install.webapp.*|install.font.*)
+        install.ai.hermes|install.ai.grok-bot|install.ai.perplexity|install.ai.antigravity|install.ai.amp|install.ai.ollama|install.ai.openclaw|install.ai.lm-studio|install.ai.herdr|install.ai.t3-code|install.ai.opencode|install.service.tailscale|install.webapp.*|install.font.*)
             return 0
             ;;
     esac
@@ -142,6 +147,43 @@ install_nerd_font() {
     fc-cache -f
     echo "✓ 字体 $display ($family) 已安装并刷新字体缓存！"
 }
+
+install_pocket_server_packages() (
+    export DEBIAN_FRONTEND=noninteractive
+    # Serialize this install so one invocation cannot remove another's guard.
+    mkdir -p /run/lock
+    exec 9>/run/lock/omarchy-pocket-server-install.lock
+    flock -x 9
+    policy=/usr/sbin/policy-rc.d
+    key=/usr/share/keyrings/tailscale-archive-keyring.gpg
+    source=/etc/apt/sources.list.d/tailscale.list
+    policy_owned=0
+    staged=$(mktemp -d)
+    trap 'rm -rf -- "$staged"; if (( policy_owned )); then rm -f -- "$policy"; fi' EXIT
+    if [[ ! -e $policy && ! -L $policy ]]; then
+        (umask 022; set -o noclobber; printf '#!/bin/sh\nexit 101\n' > "$policy")
+        policy_owned=1
+        chmod 755 "$policy"
+    fi
+    for service in ssh tailscaled; do
+        for action in start restart; do
+            status=0
+            "$policy" "$service" "$action" >/dev/null 2>&1 || status=$?
+            if [[ $status != 101 ]]; then
+                echo "policy-rc.d 必须阻止 $service $action，已取消安装。" >&2
+                exit 1
+            fi
+        done
+    done
+
+    mkdir -p /usr/share/keyrings
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+        https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o "$staged/tailscale.gpg"
+    install -m644 "$staged/tailscale.gpg" "$key"
+    printf 'deb [signed-by=%s] https://pkgs.tailscale.com/stable/ubuntu noble main\n' "$key" > "$source"
+    apt-get -o APT::Update::Error-Mode=any update
+    apt-get install -y --no-install-recommends openssh-client openssh-server wayvnc tailscale
+)
 
 ensure_apt_updated
 
@@ -249,6 +291,11 @@ DESKTOP
         echo "正在安装 OpenClaw CLI..."
         command -v node >/dev/null || mise use --global node@latest
         npm install -g openclaw
+        ;;
+    install.ai.opencode)
+        echo "正在安装 OpenCode CLI..."
+        command -v npm >/dev/null || mise use --global node@latest
+        npm install -g @opencode/cli
         ;;
     install.ai.lm-studio|install.ai.herdr|install.ai.t3-code)
         echo "ℹ️  $LABEL 目前官方仅提供 x86_64 桌面包，在 ARM64 手机上推荐使用 Ollama 本地模型或终端 AI CLI (Claude/Codex/OpenCode)。"
@@ -402,11 +449,10 @@ EOF
 
     # --- 7. Services & Web Apps ---
     install.service.tailscale)
-        echo "正在安装 Tailscale 组网客户端..."
-        curl -fsSL https://tailscale.com/install.sh | sh
-        echo "ℹ️  Android PRoot 内无 systemd/内核 tun 设备，请使用用户态模式启动："
-        echo "   tailscaled --tun=userspace-networking --socks5-server=localhost:1055 &"
-        echo "   tailscale up"
+        echo "正在安装 Pocket Server 所需的 OpenSSH、WayVNC 和 Tailscale..."
+        install_pocket_server_packages
+        echo "在 Omarchy 桌面终端启动 Pocket Server，然后按屏幕提示登录 Tailscale："
+        echo "   omarchy-pocket-server --with-tailscale --with-vnc"
         ;;
     install.service.notion)
         install_webapp_desktop "Notion" "https://www.notion.so" "Basecamp"
@@ -454,7 +500,7 @@ EOF
     install.style.font.bitstream) install_nerd_font "Bitstream Vera Mono" "BitstreamVeraSansMono" "BitstromWera Nerd Font" ;;
     install.style.font.iosevka) install_nerd_font "Iosevka" "Iosevka" "Iosevka Nerd Font Mono" ;;
     install.style.theme|install.style.background|install.style.icons)
-        echo "当前已内置全部 23 套 Omarchy 官方主题与高清壁纸！请通过 主菜单 -> 外观 (Appearance) -> 主题 / 背景 切换。"
+        echo "当前已内置全部 24 套 Omarchy 官方主题与高清壁纸！请通过 主菜单 -> 外观 (Appearance) -> 主题 / 背景 切换。"
         ;;
 
     # --- 9. Gaming ---

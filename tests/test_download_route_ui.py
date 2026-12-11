@@ -44,25 +44,50 @@ class Widget:
     def get_children(self):
         return self.children
 
+    def set_text(self, text):
+        self.label = text
+
+    def set_visible(self, visible):
+        self.visible = visible
+
     def __getattr__(self, name):
         if name.startswith("set_") or name in ("show", "show_all", "hide", "destroy", "grab_focus"):
             return lambda *args: None
         raise AttributeError(name)
 
 
+class Toggle(Widget):
+    active = False
+
+    def get_active(self):
+        return self.active
+
+    def set_active(self, active):
+        if self.active != active:
+            self.active = active
+            if "toggled" in self.signals:
+                self.signals["toggled"](self)
+
+
+def load_panel():
+    loader = importlib.machinery.SourceFileLoader("download_route_panel", str(ROOT / "core/bin/omarchy-panel"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    panel = importlib.util.module_from_spec(spec)
+    gtk = SimpleNamespace(Window=Widget, Box=Widget, Label=Widget, Button=Widget, ToggleButton=Toggle,
+                          Expander=Widget, Orientation=SimpleNamespace(HORIZONTAL=0, VERTICAL=1))
+    pango = SimpleNamespace(EllipsizeMode=SimpleNamespace(END=3))
+    with patch.dict(sys.modules, {
+        "gi": SimpleNamespace(require_version=lambda *_: None),
+        "gi.repository": SimpleNamespace(Gtk=gtk, Gdk=None, GLib=SimpleNamespace(idle_add=lambda *_: None),
+                                          GtkLayerShell=None, Pango=pango),
+    }):
+        loader.exec_module(panel)
+    return panel
+
+
 class DownloadRouteUiTests(unittest.TestCase):
     def setUp(self):
-        loader = importlib.machinery.SourceFileLoader("download_route_panel", str(ROOT / "core/bin/omarchy-panel"))
-        spec = importlib.util.spec_from_loader(loader.name, loader)
-        self.panel = importlib.util.module_from_spec(spec)
-        gtk = SimpleNamespace(Window=Widget, Box=Widget, Label=Widget, Button=Widget,
-                              Expander=Widget, Orientation=SimpleNamespace(HORIZONTAL=0, VERTICAL=1))
-        with patch.dict(sys.modules, {
-            "gi": SimpleNamespace(require_version=lambda *_: None),
-            "gi.repository": SimpleNamespace(Gtk=gtk, Gdk=None, GLib=SimpleNamespace(idle_add=lambda *_: None),
-                                              GtkLayerShell=None),
-        }):
-            loader.exec_module(self.panel)
+        self.panel = load_panel()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.config = Path(folder.name) / "nested/download-mirror.json"
@@ -138,6 +163,38 @@ class DownloadRouteUiTests(unittest.TestCase):
                 patch.object(gtk, "ResponseType", SimpleNamespace(OK=1, CANCEL=0), create=True):
             panel._select_download_route("custom")
         self.assertEqual(json.loads(self.config.read_text())["mode"], "accel")
+
+    def test_ubuntu_mirror_toggle_keeps_current_choice_when_write_fails(self):
+        with patch.object(self.panel, "detect_ubuntu_mirror", return_value="official"):
+            panel = self.make_panel()
+            buttons = panel._ubuntu_mirror_buttons
+            self.assertTrue(buttons["official"].get_active())
+            with patch.object(self.panel, "switch_ubuntu_mirror", side_effect=PermissionError("permission denied")):
+                buttons["tuna"].set_active(True)
+            self.assertIn("permission denied", panel._ubuntu_mirror_error.label)
+            self.assertTrue(buttons["official"].get_active())
+            self.assertFalse(buttons["tuna"].get_active())
+            with patch.object(self.panel, "switch_ubuntu_mirror") as switch:
+                buttons["aliyun"].set_active(True)
+                switch.assert_called_once_with("aliyun")
+            self.assertFalse(buttons["official"].get_active())
+            self.assertTrue(buttons["aliyun"].get_active())
+
+    def test_failed_cards_show_single_line_details_and_clear_on_recovery(self):
+        panel = self.make_panel()
+        del panel._render_update_state
+        panel._render_update_state({
+            "desktop": {"state": "failed", "detail": "GitHub timeout\nconnection reset"},
+            "apt": {"state": "failed", "detail": "Mirror unavailable"},
+            "browser": {"state": "available"},
+        })
+        self.assertTrue(panel.upd_desk_failure.visible)
+        self.assertEqual(panel.upd_desk_failure.label, "GitHub timeout connection reset")
+        self.assertTrue(panel.upd_apt_failure.visible)
+        self.assertEqual(panel.upd_apt_failure.label, "Mirror unavailable")
+        panel._render_update_state({"desktop": {"state": "current"}, "apt": {"state": "current"}})
+        self.assertFalse(panel.upd_desk_failure.visible)
+        self.assertFalse(panel.upd_apt_failure.visible)
 
     def make_panel(self):
         panel = self.panel.OmarchyPanel.__new__(self.panel.OmarchyPanel)

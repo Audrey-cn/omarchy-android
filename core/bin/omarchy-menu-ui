@@ -101,6 +101,33 @@ def run_in_terminal(title, shell_cmd):
     script = f"clear; echo '=== {title} ==='; echo ''; {shell_cmd}; echo ''; read -n 1 -s -r -p '按任意键关闭 (Press any key to close)...'"
     subprocess.Popen(["alacritty", "-e", "bash", "-c", script], env=wl_env())
 
+def manage_sshd(stop=False):
+    listener = """sshd_listening() {
+    local pidfile=/run/sshd.pid
+    [[ -r "$pidfile" ]] && read -r pid < "$pidfile" &&
+        [[ "$pid" =~ ^[1-9][0-9]*$ && $(ps -p "$pid" -o comm=) == sshd ]]
+}
+"""
+    if stop:
+        command = """if ! sshd_listening; then
+    echo 'SSHD 未运行'
+elif kill -TERM "$pid"; then
+    echo 'SSHD 正在停止接受新连接'
+else
+    echo '无法停止 SSHD' >&2
+fi"""
+    else:
+        command = """if sshd_listening || {
+    mkdir -p /run/sshd &&
+    { ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A; } &&
+    /usr/sbin/sshd
+}; then
+    echo '✓ SSHD 正在监听'
+else
+    echo 'SSHD 启动失败' >&2
+fi"""
+    run_in_terminal("SSHD 服务管理", listener + command)
+
 def handle_special_route(route):
     if route == "update":
         kill_wofi()
@@ -181,8 +208,8 @@ def execute_item_action(key, item, zh_label):
     if key == "setup.security.sudoless-docker":
         run_in_terminal("免 sudo Docker (Sudoless Docker)", "groupadd -f docker && usermod -aG docker root && echo '✓ 已配置免 sudo Docker 用户组!'")
         return
-    if key == "setup.security.sshd":
-        run_in_terminal("SSHD 服务管理", "mkdir -p /run/sshd && /usr/sbin/sshd 2>/dev/null || true; echo '✓ SSHD 状态:'; ps aux | grep sshd | grep -v grep")
+    if key in ("setup.security.sshd", "setup.security.ssh.sshd", "setup.security.ssh.stop-logins"):
+        manage_sshd(stop=key == "setup.security.ssh.stop-logins")
         return
     if key == "setup.security.ssh-agent":
         run_in_terminal("SSH Agent", "eval $(ssh-agent -s) && ssh-add -l || true")
@@ -282,6 +309,8 @@ def execute_item_action(key, item, zh_label):
         run_in_terminal(f"安装 (Install): {zh_label}", f"/usr/local/bin/omarchy-installer.sh '{key}' '{zh_label}'")
         return
     if key.startswith("remove."):
+        if key.startswith("remove.ai.desktop."):
+            key = "remove.ai." + key.removeprefix("remove.ai.desktop.")
         if key == "remove.package":
             cmd = "pkg=$(dpkg-query -W -f='${Package}\\n' | sort | fzf --prompt='选择要卸载的软件包 > '); [ -n \"$pkg\" ] && DEBIAN_FRONTEND=noninteractive apt-get remove -y \"$pkg\" && echo \"✓ 已卸载 $pkg\""
         elif key == "remove.webapp":
@@ -351,10 +380,12 @@ def navigate_menu(route="root"):
             # Upstream translations must not hide the actual engine/package identity.
             for key, item in children:
                 zh[key] = {"label": item["label"]}
-        if route == "install.ai" and not any(k == "install.ai.cc-switch" for k, _ in children):
-            children.insert(0, ("install.ai.cc-switch", {"label": "CC Switch", "icon": "󰣆"}))
-        if route == "remove.ai" and not any(k == "remove.ai.cc-switch" for k, _ in children):
-            children.insert(0, ("remove.ai.cc-switch", {"label": "CC Switch", "icon": "󰣆"}))
+        for ai in ("install.ai", "remove.ai"):
+            desktop = ai + ".desktop"
+            cc_route = desktop if desktop in menu else ai
+            cc_key = cc_route + ".cc-switch"
+            if route == cc_route and cc_key not in menu:
+                children.insert(0, (cc_key, {"label": "CC Switch", "icon": "󰣆"}))
         ztitle = zh.get(route, {}).get("title") or zh.get(route, {}).get("label") or menu.get(route, {}).get("label", route)
         prompt = f"{ztitle}…"
 
@@ -397,7 +428,7 @@ def navigate_menu(route="root"):
             return
         # Check if ckey has sub-items
         has_sub = any(mk.startswith(ckey + ".") for mk in menu.keys())
-        if has_sub:
+        if has_sub or ckey in ("install.ai.desktop", "remove.ai.desktop"):
             navigate_menu(ckey)
         else:
             execute_item_action(ckey, citem, czh)

@@ -1,18 +1,86 @@
 #!/usr/bin/env python3
-"""Shared terminal progress and explicitly selected GitHub binary mirror policy."""
+"""Shared updater connectivity, terminal progress, and GitHub mirror policy."""
+import http.client
 import json
 import math
 import os
 from pathlib import Path
 import re
+import socket
 import sys
+import tempfile
 import time
 from urllib.parse import urlsplit
+import urllib.request
 
 MIRROR_CONFIG = Path("/root/.config/omarchy/download-mirror.json")
 ACCEL_PREFIXES = ("https://gh-proxy.com/", "https://ghfast.top/")
 OFFICIAL_HOSTS = frozenset(("api.github.com", "github.com",
                            "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
+PROXY_ENV = ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
+
+
+def ensure_dns(resolv_path=Path("/etc/resolv.conf")):
+    if os.geteuid() != 0:
+        return
+    path = Path(resolv_path)
+    try:
+        # stat follows valid links. A missing target is repaired at the link itself.
+        try:
+            if path.stat().st_size:
+                return
+        except FileNotFoundError:
+            pass
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent,
+                                             prefix=".resolv-", delete=False) as output:
+                temporary = Path(output.name)
+                for server in ("223.5.5.5", "119.29.29.29", "8.8.8.8", "1.1.1.1"):
+                    output.write(f"nameserver {server}\n")
+                os.fchmod(output.fileno(), 0o644)
+            # Another updater or the system resolver may have supplied DNS meanwhile.
+            try:
+                if path.stat().st_size:
+                    return
+            except FileNotFoundError:
+                pass
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    except OSError:
+        # Some guests mount resolv.conf read-only or as a bind mount.
+        pass
+
+
+def detect_local_proxy(ports=(18888, 7890, 7897, 10809, 10808),
+                       probe_url="https://github.com/robots.txt", env=None):
+    env = os.environ if env is None else env
+    if any(env.get(key) for key in PROXY_ENV):
+        return None
+    probe = urlsplit(probe_url)
+    # ProxyHandler honors bypass rules even when given an explicit proxy.
+    if probe.scheme != "https" or urllib.request.proxy_bypass(probe.netloc):
+        return None
+    for port in ports:
+        url = f"http://127.0.0.1:{port}"
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.15).close()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"https": url}))
+            with opener.open(probe_url, timeout=2.0):
+                return url
+        except (OSError, http.client.HTTPException):
+            continue
+    return None
+
+
+def apply_local_proxy():
+    proxy = detect_local_proxy()
+    if proxy:
+        os.environ.update(dict.fromkeys(PROXY_ENV, proxy))
+        for key in ("no_proxy", "NO_PROXY"):
+            os.environ.setdefault(key, "127.0.0.1,localhost")
 
 
 def validate_prefix(prefix):

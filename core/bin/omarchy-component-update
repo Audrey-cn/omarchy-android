@@ -32,6 +32,8 @@ STATE = Path("/var/lib/omarchy-android/desktop-updater")
 VER = r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}"
 LIMIT = 16 * 1024 * 1024
 _downloads = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-download.py")))
+ensure_dns = _downloads["ensure_dns"]
+apply_local_proxy = _downloads["apply_local_proxy"]
 DownloadProgress = _downloads["DownloadProgress"]
 mirror_prefixes = _downloads["mirror_prefixes"]
 expand_routes = _downloads["expand_routes"]
@@ -73,7 +75,7 @@ def fetch(url, cap, *, binary=False, progress_size=None):
             "Accept": "application/octet-stream" if binary else "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as conn:
+    with urllib.request.urlopen(req, timeout=30 if binary else 15) as conn:
         if not allowed_origin(url, conn.geturl(), binary):
             raise ValueError("Unexpected release download origin")
         progress = DownloadProgress(progress_size) if progress_size is not None else None
@@ -163,32 +165,36 @@ def atom_desktop_versions():
     return versions
 
 
-def catalog(version=None):
+def api_desktop_versions():
+    versions = []
+    for page in range(1, 11):
+        rows = json.loads(fetch(f"{API}?per_page=100&page={page}", 4 * LIMIT))
+        if not isinstance(rows, list):
+            raise ValueError("Invalid release index")
+        for row in rows:
+            match = re.fullmatch("desktop-v(" + VER + ")", row["tag_name"])
+            if match and not row["draft"] and not row["prerelease"]:
+                versions.append(match[1])
+        if len(rows) < 100:
+            return versions
+    raise ValueError("Release index exceeds pagination limit")
+
+
+def version_catalog(version):
     if not version:
-        versions = []
-        try:
-            for page in range(1, 11):
-                rows = json.loads(fetch(f"{API}?per_page=100&page={page}", 4 * LIMIT))
-                if not isinstance(rows, list):
-                    raise ValueError("Invalid release index")
-                for row in rows:
-                    match = re.fullmatch("desktop-v(" + VER + ")", row["tag_name"])
-                    if match and not row["draft"] and not row["prerelease"]:
-                        versions.append(match[1])
-                if len(rows) < 100:
-                    break
-            else:
-                raise ValueError("Release index exceeds pagination limit")
-        except urllib.error.HTTPError as err:
-            if err.code not in (403, 429):
-                raise
-            versions = atom_desktop_versions()
-        if not versions:
-            raise ValueError("No published desktop component release")
-        version = max(versions, key=version_key)
+        raise ValueError("No published desktop component release")
     version_key(version)
     cat = json.loads(download_asset(version, "desktop-component.json", 65536))
     return validate_catalog(cat, version)
+
+
+def catalog(version=None):
+    if version:
+        return version_catalog(version)
+    try:
+        return version_catalog(max(api_desktop_versions(), key=version_key, default=None))
+    except (urllib.error.URLError, OSError, http.client.HTTPException):
+        return version_catalog(max(atom_desktop_versions(), key=version_key, default=None))
 
 
 def local_file(path, cap):
@@ -728,6 +734,9 @@ def main():
             opt.add_argument("--candidate-dir", type=Path)
             opt.add_argument("--catalog-sha256")
     args = parser.parse_args()
+    if args.action in ("check", "install") and not getattr(args, "candidate_dir", None):
+        ensure_dns()
+        apply_local_proxy()
     for field, env in [
         ("apk_version_code", "OMARCHY_APK_VERSION_CODE"),
         ("runtime_api", "OMARCHY_RUNTIME_API"),

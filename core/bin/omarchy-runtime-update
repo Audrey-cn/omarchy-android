@@ -30,6 +30,8 @@ ROOT = Path("/")
 STATE = Path("/var/lib/omarchy-android/runtimes")
 BROWSER_RECEIPT = "opt/omarchy-chromium128/source-manifest.json"
 _downloads = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-download.py")))
+ensure_dns = _downloads["ensure_dns"]
+apply_local_proxy = _downloads["apply_local_proxy"]
 DownloadProgress = _downloads["DownloadProgress"]
 mirror_prefixes = _downloads["mirror_prefixes"]
 expand_routes = _downloads["expand_routes"]
@@ -68,7 +70,7 @@ def open_source(url, binary=False, range_start=None):
     if range_start is not None:
         headers["Range"] = f"bytes={range_start}-"
     request = Request(url, headers=headers)
-    stream = urlopen(request, timeout=45)
+    stream = urlopen(request, timeout=45 if binary else 15)
     if not allowed_origin(url, stream.geturl(), binary):
         stream.close()
         raise ValueError("Unexpected GitHub release download origin")
@@ -187,29 +189,24 @@ def atom_runtime_candidate(pkg):
     raise ValueError("No published stable runtime candidate for " + pkg)
 
 
-def candidate(pkg):
+def api_runtime_candidate(pkg):
     versions = []
-    try:
-        for page in range(1, 101):
-            releases = query(f"{API}?per_page=50&page={page}")
-            for release in releases:
-                tag = release["tag_name"]
-                m = re.fullmatch(r"runtime-v([0-9]+\.[0-9]+\.[0-9]+)", tag)
-                if not m or release["draft"] or release["prerelease"]:
-                    continue
-                version = m[1]
-                stem = f"{pkg}_{version}_arm64"
-                assets = release["assets"]
-                if any(a["name"] == stem + ".json" for a in assets):
-                    versions.append((tuple(map(int, version.split("."))), tag, version, stem, assets))
-            if len(releases) < 50:
-                break
-        else:
-            raise ValueError("Runtime release list exceeded pagination limit")
-    except urllib.error.HTTPError as err:
-        if err.code in (403, 429):
-            return atom_runtime_candidate(pkg)
-        raise
+    for page in range(1, 101):
+        releases = query(f"{API}?per_page=50&page={page}")
+        for release in releases:
+            tag = release["tag_name"]
+            m = re.fullmatch(r"runtime-v([0-9]+\.[0-9]+\.[0-9]+)", tag)
+            if not m or release["draft"] or release["prerelease"]:
+                continue
+            version = m[1]
+            stem = f"{pkg}_{version}_arm64"
+            assets = release["assets"]
+            if any(a["name"] == stem + ".json" for a in assets):
+                versions.append((tuple(map(int, version.split("."))), tag, version, stem, assets))
+        if len(releases) < 50:
+            break
+    else:
+        raise ValueError("Runtime release list exceeded pagination limit")
     if not versions:
         raise ValueError("No published stable runtime candidate for " + pkg)
     _, tag, ver, stem, assets = max(versions, key=lambda row: row[0])
@@ -225,6 +222,13 @@ def candidate(pkg):
     if deb.get("digest") and deb["digest"] != "sha256:" + meta["sha256"]:
         raise ValueError("GitHub attachment digest mismatch")
     return meta, deb_routes
+
+
+def candidate(pkg):
+    try:
+        return api_runtime_candidate(pkg)
+    except (urllib.error.URLError, OSError, http.client.HTTPException):
+        return atom_runtime_candidate(pkg)
 
 
 def local_candidate(directory, expected, pkg):
@@ -606,6 +610,9 @@ def main():
     parser.add_argument("--metadata-sha256")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.action in ("check", "install") and not args.candidate_dir:
+        ensure_dns()
+        apply_local_proxy()
     pkg = f"omarchy-{args.kind}-runtime"
     state = STATE / args.kind
     cache = state / "check.json"

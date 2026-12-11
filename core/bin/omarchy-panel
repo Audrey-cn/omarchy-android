@@ -19,6 +19,7 @@ import json
 import fcntl
 import shlex
 import socket
+import stat
 import struct
 import subprocess
 import tempfile
@@ -30,7 +31,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+from gi.repository import Gtk, Gdk, GLib, GtkLayerShell, Pango
 
 PIDFILE = "/tmp/omarchy-panel.pid"
 MODIFIER_CFG = "/root/.config/omarchy/modifier.json"
@@ -40,6 +41,56 @@ HOST_QUEUE_DIR = "/tmp/omarchy-browser-queue"
 KEYPROBE_FLAG = "/tmp/omarchy-keyprobe.active"
 KEYPROBE_OUT = "/tmp/omarchy-keyprobe.last"
 DOWNLOAD_MIRROR_CFG = "/root/.config/omarchy/download-mirror.json"
+UBUNTU_MIRRORS = {
+    "official": "http://ports.ubuntu.com/ubuntu-ports",
+    "tuna": "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports",
+    "aliyun": "https://mirrors.aliyun.com/ubuntu-ports",
+}
+UBUNTU_PORTS_ENTRY = re.compile(
+    rb"^([ \t]*deb(?:-src)?[ \t]+(?:\[[^\]\r\n]*\][ \t]+)?)"
+    rb"(https?://[^/ \t\r\n?#]+/(?:[^ \t\r\n?#]*/)?ubuntu-ports)(/?)(?=[ \t])",
+    re.MULTILINE,
+)
+
+
+def detect_ubuntu_mirror(sources_path="/etc/apt/sources.list"):
+    try:
+        with open(sources_path, "rb") as source:
+            entries = {match[2].split(b"://", 1)[1] for match in UBUNTU_PORTS_ENTRY.finditer(source.read())}
+    except OSError:
+        return "custom"
+    for mode, url in UBUNTU_MIRRORS.items():
+        if entries == {url.split("://", 1)[1].encode("ascii")}:
+            return mode
+    return "custom"
+
+
+def switch_ubuntu_mirror(mode, sources_path="/etc/apt/sources.list"):
+    if mode not in UBUNTU_MIRRORS:
+        raise ValueError("未知的 Ubuntu 软件源")
+    base = UBUNTU_MIRRORS[mode].encode("ascii")
+    with open(sources_path, "rb") as source:
+        original = source.read()
+        permissions = stat.S_IMODE(os.fstat(source.fileno()).st_mode)
+    updated, count = UBUNTU_PORTS_ENTRY.subn(lambda match: match[1] + base + match[3], original)
+    if not count:
+        raise ValueError("sources.list 中没有 ubuntu-ports 条目")
+    if updated == original:
+        return
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(sources_path)),
+                                         prefix=".sources-list-", delete=False) as output:
+            temporary = output.name
+            output.write(updated)
+            os.fchmod(output.fileno(), permissions)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, sources_path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            os.unlink(temporary)
 
 
 def download_mirror_prefix(value):
@@ -873,6 +924,7 @@ class OmarchyPanel(Gtk.Window):
             self.upd_desk_status.set_text("未检查")
             self._set_badge_class(self.upd_desk_status, "panel-dim")
         self.upd_desk_btn.set_visible(desktop_has_upd and not interrupted)
+        self._set_update_failure(self.upd_desk_failure, d)
 
         # Path 2: Linux APT Packages
         a_state = a.get("state") or "unknown"
@@ -891,6 +943,7 @@ class OmarchyPanel(Gtk.Window):
             self.upd_apt_status.set_text("未检查")
             self._set_badge_class(self.upd_apt_status, "panel-dim")
         self.upd_apt_btn.set_visible(apt_has_upd)
+        self._set_update_failure(self.upd_apt_failure, a)
 
         # Primary 1-click button
         total_paths = int(desktop_has_upd and not interrupted) + int(apt_has_upd)
@@ -899,6 +952,21 @@ class OmarchyPanel(Gtk.Window):
             self.upd_all_btn.set_label(
                 f"󰚰  一键更新全部 ({total_paths} 项)" if total_paths > 1 else "󰚰  一键更新可用项"
             )
+
+    def _set_update_failure(self, label, row):
+        detail = " ".join((row.get("detail") or "").split()) if row.get("state") == "failed" else ""
+        label.set_text(detail)
+        label.set_tooltip_text(detail or None)
+        label.set_visible(bool(detail))
+
+    def _update_failure_label(self, card):
+        label = Gtk.Label(xalign=0)
+        label.get_style_context().add_class("warn-text")
+        label.set_single_line_mode(True)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_no_show_all(True)
+        card.pack_start(label, False, False, 0)
+        return label
 
     def _set_badge_class(self, widget, cls):
         ctx = widget.get_style_context()
@@ -982,6 +1050,32 @@ class OmarchyPanel(Gtk.Window):
             if selected == mode:
                 context.add_class("om-btn-active")
 
+    def _select_ubuntu_mirror(self, button, mode):
+        current = self._ubuntu_mirror_mode
+        if not button.get_active():
+            if mode == current:
+                button.set_active(True)
+            return
+        if mode == current:
+            return
+        try:
+            switch_ubuntu_mirror(mode)
+        except (OSError, ValueError) as failure:
+            self._ubuntu_mirror_error.set_text("Ubuntu 软件源切换失败：" + str(failure))
+            self._ubuntu_mirror_error.show()
+            mode = detect_ubuntu_mirror()
+        else:
+            self._ubuntu_mirror_error.hide()
+        self._ubuntu_mirror_mode = mode
+        for choice, choice_btn in self._ubuntu_mirror_buttons.items():
+            active = choice == mode
+            choice_btn.set_active(active)
+            ctx = choice_btn.get_style_context()
+            if active:
+                ctx.add_class("om-btn-active")
+            else:
+                ctx.remove_class("om-btn-active")
+
     def build_update(self):
         self.set_size_request(410, -1)
 
@@ -1026,6 +1120,27 @@ class OmarchyPanel(Gtk.Window):
         self._download_route_error.set_line_wrap(True)
         self._download_route_error.set_no_show_all(True)
         route_card.pack_start(self._download_route_error, False, False, 0)
+        mirror_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        mirror_title = Gtk.Label(label="Ubuntu 软件源", xalign=0)
+        mirror_title.get_style_context().add_class("panel-dim")
+        mirror_row.pack_start(mirror_title, True, True, 0)
+        self._ubuntu_mirror_mode = detect_ubuntu_mirror()
+        self._ubuntu_mirror_buttons = {}
+        for mode, label in (("official", "官方源"), ("tuna", "清华镜像"), ("aliyun", "阿里云")):
+            button = Gtk.ToggleButton(label=label)
+            button.get_style_context().add_class("om-btn")
+            if mode == self._ubuntu_mirror_mode:
+                button.get_style_context().add_class("om-btn-active")
+            button.set_active(mode == self._ubuntu_mirror_mode)
+            button.connect("toggled", lambda widget, selected=mode: self._select_ubuntu_mirror(widget, selected))
+            self._ubuntu_mirror_buttons[mode] = button
+            mirror_row.pack_start(button, False, False, 0)
+        route_card.pack_start(mirror_row, False, False, 0)
+        self._ubuntu_mirror_error = Gtk.Label(xalign=0)
+        self._ubuntu_mirror_error.get_style_context().add_class("warn-text")
+        self._ubuntu_mirror_error.set_line_wrap(True)
+        self._ubuntu_mirror_error.set_no_show_all(True)
+        route_card.pack_start(self._ubuntu_mirror_error, False, False, 0)
         self.box.pack_start(route_card, False, False, 0)
 
         # Conditional recovery banner
@@ -1070,6 +1185,7 @@ class OmarchyPanel(Gtk.Window):
         )
         c1_bot.pack_end(self.upd_desk_btn, False, False, 0)
         c1.pack_start(c1_bot, False, False, 0)
+        self.upd_desk_failure = self._update_failure_label(c1)
         self.box.pack_start(c1, False, False, 0)
 
         # Card 2: Linux System Packages (APT)
@@ -1096,6 +1212,7 @@ class OmarchyPanel(Gtk.Window):
         )
         c2_bot.pack_end(self.upd_apt_btn, False, False, 0)
         c2.pack_start(c2_bot, False, False, 0)
+        self.upd_apt_failure = self._update_failure_label(c2)
         self.box.pack_start(c2, False, False, 0)
 
         # Primary 1-click button

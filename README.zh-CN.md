@@ -82,10 +82,10 @@ verified:   Redmi K90 Pro Max（Android 17 纯非 Root）& Redmi K20 Pro（ARM64
 
 ### 开箱即用与一条命令启动
 
-新版 Ubuntu 根文件系统镜像已**默认预装 `openssh-server`、`wayvnc` 与 `tailscale`**（在线安装器也会自动为旧镜像补装）。一条命令即可进入带 OLED 防烧屏纯黑状态页的常驻服务器模式：
+新版 Ubuntu 根文件系统镜像已**默认预装 `openssh-server`、`wayvnc` 与 `tailscale`**。旧版 guest 可升级至 desktop-v1.0.28 或更高版本，再通过**安装 → 服务 → Tailscale**补装。配置 WayVNC 认证后，在 guest 的桌面终端启动口袋服务器。[口袋服务器配置](docs/always-on-home-server.md#简体中文)
 
 ```bash
-./scripts/home-server-mode.sh --with-tailscale --with-vnc
+omarchy-pocket-server --with-tailscale --with-vnc
 ```
 
 > **完整实战入口：** **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)**（远程 Bot 桌面与多智能体工作台）· **[docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文)**（各厂商防杀后台、80% 充电上限、Clash/FlClash 共存与 Oria 配对全教程）· **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)**（启动器脚本源码）
@@ -179,8 +179,8 @@ verified:   Redmi K90 Pro Max（Android 17 纯非 Root）& Redmi K20 Pro（ARM64
 | 模块 | 当前基线 | 更新策略 |
 | :--- | :--- | :--- |
 | **Android App (APK)** | **v1.0.3** (`versionCode 103`) | 同签名 APK 覆盖升级完整保留既有 Ubuntu 与个人数据。 |
-| **桌面组件增量包** | **desktop-v1.0.27** | 在桌面更新中心显式一键更新，支持随时回滚上一版。 |
-| **口袋服务器套件** | **`openssh-server` · `wayvnc` · `tailscale`** | 新版镜像默认预装，配套 `./scripts/home-server-mode.sh` 一键启用。 |
+| **桌面组件增量包** | **desktop-v1.0.28** | 在桌面更新中心显式一键更新，支持随时回滚上一版。 |
+| **口袋服务器套件** | **`openssh-server` · `wayvnc` · `tailscale`** | 新版镜像默认预装，在 guest 中用 `omarchy-pocket-server` 启动。 |
 | **Chromium / Playwright** | **128.0.6613.18** | 固定兼容基线；日常网页与视频默认预装 Mozilla Firefox DEB + `ffmpeg`。 |
 | **Hermes Desktop** | **2026.9.7-7** | 审核定版上游 ARM64 包，自动配套引导、PTY 与 venv 自愈。 |
 | **Ubuntu 系统底座** | **24.04 LTS ARM64** | 直接在容器内通过标准 `apt` 维护系统软件包。 |

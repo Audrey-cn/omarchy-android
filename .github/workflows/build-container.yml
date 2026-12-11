@@ -167,13 +167,13 @@ jobs:
           find /tmp/nerd-font -type f \( -iname '*license*' -o -iname 'OFL*' \) -exec cp -t "$DOC/JetBrainsMonoNerdFont" {} +
 
           # Install lazygit and the license shipped with the upstream binary.
-          curl -fsSL --retry 3 https://api.github.com/repos/jesseduffield/lazygit/releases/tags/v0.66.3 -o /tmp/lazygit-release.json
+          curl -fsSL --retry 3 https://api.github.com/repos/jesseduffield/lazygit/releases/tags/v0.67.0 -o /tmp/lazygit-release.json
           LG_TAG=$(jq -er .tag_name /tmp/lazygit-release.json)
           LG_URL=$(jq -er '[.assets[] | select(.name | ascii_downcase | endswith("_linux_arm64.tar.gz")) | .browser_download_url] | select(length == 1) | .[0]' /tmp/lazygit-release.json)
           record_source lazygit "$LG_TAG" "$LG_URL"
           mkdir /tmp/lazygit "$DOC/lazygit"
           curl -fsSL --retry 3 "$LG_URL" -o /tmp/lazygit.tar.gz
-          echo "ac0b48237f3d0283813e7154ec063237e519532feb0470c0881a1793ee78fd42  /tmp/lazygit.tar.gz" | sha256sum -c -
+          echo "9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db  /tmp/lazygit.tar.gz" | sha256sum -c -
           tar -xzf /tmp/lazygit.tar.gz -C /tmp/lazygit
           install -m755 /tmp/lazygit/lazygit /usr/local/bin/lazygit
           install -m644 /tmp/lazygit/LICENSE "$DOC/lazygit/"
@@ -181,7 +181,7 @@ jobs:
           # Install official Omarchy assets; this checkout's core was staged before chroot
           mkdir -p /root/.local/share/applications /root/.local/share/icons/hicolor/256x256/apps /usr/share/pixmaps /root/.config/sway /root/.config/fcitx5 /root/.config/omarchy /root/.config/alacritty
           git init /root/.local/share/omarchy
-          git -C /root/.local/share/omarchy fetch --depth 1 https://github.com/basecamp/omarchy.git 2be61599ef89b65c94dfff9e64932bedeb2ebc47
+          git -C /root/.local/share/omarchy fetch --depth 1 https://github.com/basecamp/omarchy.git 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c
           git -C /root/.local/share/omarchy checkout --detach FETCH_HEAD
           record_source omarchy "$(git -C /root/.local/share/omarchy rev-parse HEAD)" https://github.com/basecamp/omarchy
           find /root/.local/share/omarchy -maxdepth 3 -name "*.ttf" -exec cp -f {} /usr/share/fonts/truetype/omarchy/ \;

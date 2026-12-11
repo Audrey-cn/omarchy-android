@@ -4,21 +4,233 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import runpy
 import subprocess
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.client import RemoteDisconnected
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError, URLError
 
 BIN = Path(__file__).resolve().parents[1] / "core/bin"
 updates = runpy.run_path(str(BIN / "omarchy-updates"))
 hermes = runpy.run_path(str(BIN / "omarchy-install-hermes"))
 launchers = runpy.run_path(str(BIN / "omarchy-fix-desktops"))
+downloads = runpy.run_path(str(BIN / "omarchy-download.py"))
+component = runpy.run_path(str(BIN / "omarchy-component-update"))
+runtime_update = runpy.run_path(str(BIN / "omarchy-runtime-update"))
+
+
+class DownloadSetupTests(unittest.TestCase):
+    def test_explicit_proxy_skips_loopback_probes(self):
+        detect = downloads["detect_local_proxy"]
+        with patch("socket.create_connection") as tcp:
+            for key in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+                with self.subTest(key=key):
+                    self.assertIsNone(detect(env={key: "http://configured:8080"}))
+        tcp.assert_not_called()
+
+    def test_proxy_detection_skips_closed_ports_and_requires_https(self):
+        detect = downloads["detect_local_proxy"]
+        failed, working = Mock(), Mock()
+        failed.open.side_effect = URLError("CONNECT failed")
+        working.open.return_value = io.BytesIO(b"robots")
+        with (
+            patch("socket.create_connection", side_effect=[ConnectionRefusedError(), Mock(), Mock()]) as tcp,
+            patch("urllib.request.proxy_bypass", return_value=False),
+            patch("urllib.request.build_opener", side_effect=[failed, working]) as build,
+        ):
+            self.assertEqual(detect(env={}), "http://127.0.0.1:7897")
+        self.assertEqual(tcp.call_args_list, [
+            call(("127.0.0.1", port), timeout=0.15) for port in (18888, 7890, 7897)
+        ])
+        self.assertEqual([args.args[0].proxies for args in build.call_args_list], [
+            {"https": "http://127.0.0.1:7890"},
+            {"https": "http://127.0.0.1:7897"},
+        ])
+        for opener in (failed, working):
+            opener.open.assert_called_once_with("https://github.com/robots.txt", timeout=2.0)
+
+    def test_apply_proxy_preserves_existing_bypass(self):
+        apply_proxy = downloads["apply_local_proxy"]
+        url = "http://127.0.0.1:7897"
+        with (
+            patch.dict(os.environ, {"NO_PROXY": "example.test"}, clear=True),
+            patch.dict(apply_proxy.__globals__, detect_local_proxy=lambda: url),
+        ):
+            apply_proxy()
+            for key in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+                self.assertEqual(os.environ[key], url)
+            self.assertEqual(os.environ["no_proxy"], "127.0.0.1,localhost")
+            self.assertEqual(os.environ["NO_PROXY"], "example.test")
+
+    def test_dns_repairs_only_missing_empty_or_dangling_files_as_root(self):
+        ensure = downloads["ensure_dns"]
+        expected = (
+            "nameserver 223.5.5.5\nnameserver 119.29.29.29\n"
+            "nameserver 8.8.8.8\nnameserver 1.1.1.1\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            missing, empty, dangling, valid, link = (
+                root / name for name in ("missing", "empty", "dangling", "valid", "link")
+            )
+            empty.touch()
+            dangling.symlink_to(root / "absent")
+            valid.write_text("nameserver 192.0.2.1\n")
+            link.symlink_to(valid)
+            with patch("os.geteuid", return_value=1000):
+                ensure(missing)
+                self.assertFalse(missing.exists())
+            with patch("os.geteuid", return_value=0):
+                for path in (missing, empty, dangling, valid, link):
+                    ensure(path)
+            for path in (missing, empty, dangling):
+                self.assertEqual(path.read_text(), expected)
+                self.assertFalse(path.is_symlink())
+            self.assertTrue(link.is_symlink())
+            self.assertFalse((root / "absent").exists())
+            self.assertEqual(valid.read_text(), "nameserver 192.0.2.1\n")
+
+    def test_dns_tolerates_permission_error_without_leaving_temp_file(self):
+        with tempfile.TemporaryDirectory() as folder, patch("os.geteuid", return_value=0):
+            path = Path(folder) / "resolv.conf"
+            with patch("os.replace", side_effect=PermissionError("read-only resolver")):
+                downloads["ensure_dns"](path)
+            self.assertEqual(list(path.parent.iterdir()), [])
+
+
+class AtomFallbackTests(unittest.TestCase):
+    def test_desktop_catalog_uses_atom_after_transport_errors(self):
+        catalog = component["catalog"]
+        for error in (URLError("DNS failed"), TimeoutError("API timed out"), RemoteDisconnected()):
+            with self.subTest(error=error), patch.dict(
+                catalog.__globals__,
+                fetch=Mock(side_effect=error),
+                atom_desktop_versions=lambda: ["1.0.9", "1.0.10"],
+                download_asset=lambda version, *_: json.dumps({"version": version}),
+                validate_catalog=lambda data, _version: data,
+            ):
+                self.assertEqual(catalog(), {"version": "1.0.10"})
+
+    def test_desktop_catalog_uses_atom_when_catalog_transport_fails(self):
+        catalog = component["catalog"]
+        index = [{"tag_name": "desktop-v1.0.10", "draft": False, "prerelease": False}]
+        with patch.dict(
+            catalog.__globals__,
+            fetch=lambda *_: json.dumps(index),
+            atom_desktop_versions=lambda: ["1.0.10"],
+            download_asset=Mock(side_effect=[TimeoutError("catalog timed out"), b'{"version":"1.0.10"}']),
+            validate_catalog=lambda data, _version: data,
+        ):
+            self.assertEqual(catalog(), {"version": "1.0.10"})
+
+    def test_runtime_candidate_uses_atom_after_transport_errors(self):
+        candidate = runtime_update["candidate"]
+        for error in (URLError("DNS failed"), TimeoutError("API timed out"), RemoteDisconnected()):
+            with self.subTest(error=error), patch.dict(
+                candidate.__globals__,
+                query=Mock(side_effect=error),
+                atom_runtime_candidate=lambda pkg: ({"package": pkg}, ("official route",)),
+            ):
+                self.assertEqual(
+                    candidate("omarchy-graphics-runtime"),
+                    ({"package": "omarchy-graphics-runtime"}, ("official route",)),
+                )
+
+    def test_runtime_candidate_uses_atom_when_descriptor_transport_fails(self):
+        candidate = runtime_update["candidate"]
+        pkg = "omarchy-graphics-runtime"
+        release = {
+            "tag_name": "runtime-v1.0.0", "draft": False, "prerelease": False,
+            "assets": [{"name": f"{pkg}_1.0.0_arm64.json"}],
+        }
+        with patch.dict(
+            candidate.__globals__,
+            query=lambda _: [release],
+            asset_routes=lambda *_: ({"size": 50}, ("API route", "official route")),
+            download=Mock(side_effect=TimeoutError("descriptor timed out")),
+            atom_runtime_candidate=lambda name: ({"package": name}, ("Atom route",)),
+        ):
+            self.assertEqual(candidate(pkg), ({"package": pkg}, ("Atom route",)))
 
 
 class UpdateSourcesTests(unittest.TestCase):
+    def test_checks_overlap_and_apt_sources_wait_for_refresh(self):
+        check = updates["check"]
+        record = updates["record"]
+        concurrent_checks = threading.Barrier(6, timeout=3)
+        apt_finished = threading.Event()
+
+        def independent(name):
+            concurrent_checks.wait()
+            return record(name, "current")
+
+        def apt():
+            concurrent_checks.wait()
+            apt_finished.set()
+            return record("apt", "failed")
+
+        def third_party(name, apt_checked):
+            if name == "firefox":
+                self.assertTrue(apt_finished.is_set())
+                self.assertFalse(apt_checked)
+                return record(name, "failed")
+            return independent(name)
+
+        with patch.dict(
+            check.__globals__, apt=apt, desktop=lambda: independent("desktop"),
+            apk=lambda: independent("apk"), runtime=independent, third_party=third_party,
+            THIRD_PARTY={"firefox": ("Firefox", "deb", "firefox"), "cc-switch": ("CC", "deb", "cc-switch")},
+        ):
+            rows = check()
+        self.assertEqual(list(rows), ["apt", "desktop", "apk", "browser", "graphics", "firefox", "cc-switch"])
+        for name in ("desktop", "apk", "browser", "graphics", "cc-switch"):
+            self.assertEqual(rows[name]["state"], "current", rows[name])
+        self.assertEqual(rows["firefox"]["state"], "failed")
+
+    def test_apk_falls_back_to_highest_stable_atom_tag(self):
+        apk = updates["apk"]
+        repo = "https://github.com/Audrey-cn/omarchy-android"
+        tags = ("v1.9.0", "desktop-v1.0.28", "v1.10.0", "v2.0.0-rc.1", "3.0.0", "runtime-v1.0.0")
+        entries = "".join(
+            f'<entry><title>{tag}</title><link rel="alternate" href="{repo}/releases/tag/{tag}"/></entry>'
+            for tag in tags
+        )
+        feed = f'<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'.encode()
+        for rejected in ("desktop-v1.0.27", "runtime-v1.0.0", "2.0.0", 403, 429):
+            with self.subTest(latest=rejected):
+                urls = []
+
+                def fetch(url, *, timeout):
+                    urls.append(url)
+                    if url.endswith("/latest"):
+                        if isinstance(rejected, int):
+                            raise HTTPError(url, rejected, "rate limited", None, None)
+                        return io.BytesIO(json.dumps({"tag_name": rejected}).encode())
+                    return io.BytesIO(feed)
+
+                with patch.dict(apk.__globals__, urlopen=fetch), patch.dict(
+                    os.environ, OMARCHY_APK_VERSION_NAME="1.9.0",
+                ):
+                    row = apk()
+                self.assertEqual(urls[-1], f"{repo}/releases.atom")
+                self.assertEqual(row["available_version"], "1.10.0")
+                self.assertEqual(row["state"], "available")
+
+    def test_apk_uses_valid_latest_tag_without_fetching_atom(self):
+        apk = updates["apk"]
+        with patch.dict(os.environ, OMARCHY_APK_VERSION_NAME="1.9.0"), patch.dict(
+            apk.__globals__, urlopen=lambda url, **kwargs: io.BytesIO(b'{"tag_name":"v1.10.0-beta.1"}'),
+        ):
+            row = apk()
+        self.assertEqual(row["available_version"], "1.10.0-beta.1")
+        self.assertEqual(row["state"], "available")
+
     def test_refresh_failure_skips_stale_package_list_but_checks_other_sources(self):
         check = updates["check"]
         calls = []
@@ -37,7 +249,10 @@ class UpdateSourcesTests(unittest.TestCase):
         ):
             rows = check()
         self.assertEqual(calls, [updates["APT_REFRESH"]])
-        self.assertIn("Error-Mode=any", str(calls))
+        self.assertEqual(calls[0], [
+            "apt-get", "-o", "APT::Update::Error-Mode=any", "-o", "Acquire::http::Timeout=15",
+            "-o", "Acquire::https::Timeout=15", "-o", "Acquire::Retries=1", "update",
+        ])
         self.assertEqual(rows["apt"]["state"], "failed")
         self.assertIn("mirror failed", rows["apt"]["detail"])
         self.assertEqual(rows["desktop"]["state"], "available")

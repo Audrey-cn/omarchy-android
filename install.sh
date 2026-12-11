@@ -131,7 +131,12 @@ Terminal=false
 Type=Application
 Categories=Development;
 DESKTOP
-    [[ -d /root/.local/share/omarchy/.git ]] || git clone --depth 1 https://github.com/basecamp/omarchy.git /root/.local/share/omarchy
+    OMARCHY_DIR=/root/.local/share/omarchy
+    if [[ ! -d "$OMARCHY_DIR/.git" ]] || ! git -C "$OMARCHY_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+      git init "$OMARCHY_DIR" &&
+        git -C "$OMARCHY_DIR" fetch --depth 1 https://github.com/basecamp/omarchy.git 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c &&
+        git -C "$OMARCHY_DIR" checkout --detach FETCH_HEAD || exit 1
+    fi
     for ic in /root/.local/share/omarchy/applications/icons/*.png; do
       b=$(basename "$ic")
       low=$(echo "$b" | tr "[:upper:]" "[:lower:]" | tr " " "-")

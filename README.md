@@ -82,10 +82,10 @@ Give any idle ARM64 Android phone or tablet a second life: a **full mobile Linux
 
 ### Out-of-the-Box &amp; One-Command Launch
 
-Current Ubuntu rootfs images **pre-bundle `openssh-server`, `wayvnc`, and `tailscale`** (and online installers backfill older images). Start Pocket Server mode with an OLED-safe pure-black foreground status screen in one command:
+Current Ubuntu rootfs images **pre-bundle `openssh-server`, `wayvnc`, and `tailscale`**. On older guests, update to desktop-v1.0.28 or later and use **Install → Service → Tailscale** to add them. After configuring WayVNC authentication, start Pocket Server from the guest desktop terminal. [Pocket Server setup](docs/always-on-home-server.md)
 
 ```bash
-./scripts/home-server-mode.sh --with-tailscale --with-vnc
+omarchy-pocket-server --with-tailscale --with-vnc
 ```
 
 > **Deep-Dive Guides:** **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)** (Remote Bot Desktop &amp; multi-agent workbench) · **[docs/always-on-home-server.md](docs/always-on-home-server.md)** (OEM anti-sleep, 80% charge cap, Clash/FlClash coexistence &amp; Oria pairing) · **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)** (launcher script)
@@ -179,8 +179,8 @@ You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the 
 | Component | Baseline | Update Channel |
 | :--- | :--- | :--- |
 | **Android App (APK)** | **v1.0.3** (`versionCode 103`) | Same-signature APK updates preserve your Ubuntu guest and personal data. |
-| **Desktop Components** | **desktop-v1.0.27** | Updated explicitly from the in-desktop Update Center with rollback support. |
-| **Pocket Server Stack** | **`openssh-server` · `wayvnc` · `tailscale`** | Pre-bundled in current Ubuntu images + opt-in `./scripts/home-server-mode.sh`. |
+| **Desktop Components** | **desktop-v1.0.28** | Updated explicitly from the in-desktop Update Center with rollback support. |
+| **Pocket Server Stack** | **`openssh-server` · `wayvnc` · `tailscale`** | Pre-bundled in current Ubuntu images. Launch with `omarchy-pocket-server`. |
 | **Chromium / Playwright** | **128.0.6613.18** | Pinned for verified PRoot compatibility; Mozilla Firefox DEB + `ffmpeg` preinstalled. |
 | **Hermes Desktop** | **2026.9.7-7** | Reviewed upstream ARM64 build with fingerprinted onboarding, PTY &amp; venv repairs. |
 | **Ubuntu Base** | **24.04 LTS ARM64** | Standard `apt` updates inside the guest. |

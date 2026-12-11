@@ -174,6 +174,21 @@ class DesktopComponent(unittest.TestCase):
         self.assertIn("LICENSE", files)
         self.assertEqual(self.cat["compatibility"]["min_apk_version_code"], 64)
 
+    def test_pocket_server_is_packaged_and_activated_for_existing_guests(self):
+        name = "omarchy-pocket-server"
+        archive = subprocess.check_output(["ar", "p", self.archive, "data.tar.gz"])
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tf:
+            item = tf.getmember(f"./{builder.PREFIX}bin/{name}")
+            self.assertTrue(item.isfile())
+            self.assertEqual(item.mode, 0o755)
+            launcher = self.root / name
+            launcher.write_bytes(tf.extractfile(item).read())
+        self.assertIn("Oria Pocket Server", subprocess.check_output(
+            ["bash", launcher, "--dry-run", "--with-tailscale", "--with-vnc"], text=True,
+        ))
+        self.install()
+        self.assertEqual((updater.LAUNCH / name).resolve(), updater.PRIVATE / "bin" / name)
+
     def test_audio_bridge_package_and_launcher_activation(self):
         files = package_files(self.archive)
         command = "bin/omarchy-audio-bridge.py"

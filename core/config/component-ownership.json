@@ -237,6 +237,7 @@
     "core/bin/omarchy-toggle-ime",
     "core/bin/omarchy-update-check",
     "core/bin/omarchy-updates",
+    "core/bin/omarchy-pocket-server",
     "core/bin/wtype",
     "core/bin/omarchy_session.py"
   ]

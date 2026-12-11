@@ -2,11 +2,13 @@
 """Independent guest update channels. Waybar reads the last explicit check."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,8 +18,12 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 
 BIN = Path(__file__).resolve().parent
+_downloads = runpy.run_path(str(BIN / "omarchy-download.py"))
+ensure_dns = _downloads["ensure_dns"]
+apply_local_proxy = _downloads["apply_local_proxy"]
 CACHE = Path("/var/cache/omarchy/update-sources.json")
 # id, source and update mechanism, installation probe. Path probes never launch user applications.
 THIRD_PARTY = {
@@ -66,7 +72,11 @@ APT_ORIGINS = {
     "firefox": "https://packages.mozilla.org/",
 }
 RUNTIME_SOURCES = {"browser": "项目 Chromium 浏览器配套", "graphics": "项目定制图形栈"}
-APT_REFRESH = ["apt-get", "-o", "APT::Update::Error-Mode=any", "update"]
+APT_REFRESH = [
+    "apt-get", "-o", "APT::Update::Error-Mode=any",
+    "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15",
+    "-o", "Acquire::Retries=1", "update",
+]
 
 
 def now():
@@ -174,22 +184,40 @@ def runtime(kind):
     )
 
 
+def latest_apk_from_atom():
+    repo = "https://github.com/Audrey-cn/omarchy-android"
+    with urlopen(f"{repo}/releases.atom", timeout=10) as response:
+        feed = ElementTree.fromstring(response.read())
+    atom = {"atom": "http://www.w3.org/2005/Atom"}
+    versions = []
+    for link in feed.findall("atom:entry/atom:link", atom):
+        prefix = f"{repo}/releases/tag/v"
+        href = link.get("href", "")
+        if href.startswith(prefix):
+            version = href[len(prefix):]
+            if re.fullmatch(r"\d+\.\d+\.\d+", version):
+                versions.append(version)
+    if not versions:
+        raise ValueError("No stable APK tags in the GitHub releases feed")
+    return max(versions, key=lambda version: tuple(map(int, version.split("."))))
+
+
 def apk():
     installed = os.getenv("OMARCHY_APK_VERSION_NAME")
+    version_pattern = r"(\d+(?:\.\d+)*)(?:-[0-9A-Za-z.+-]+)?"
     try:
         with urlopen(
             "https://api.github.com/repos/Audrey-cn/omarchy-android/releases/latest",
             timeout=10,
         ) as response:
-            latest = json.load(response)["tag_name"].removeprefix("v")
-    except Exception:
-        with urlopen(
-            "https://github.com/Audrey-cn/omarchy-android/releases/latest",
-            timeout=10,
-        ) as response:
-            latest = response.url.rsplit("/tag/", 1)[-1].removeprefix("v")
+            tag = json.load(response)["tag_name"]
+    except (OSError, HTTPException, ValueError, TypeError, KeyError):
+        tag = None
+    if isinstance(tag, str) and re.fullmatch("v" + version_pattern, tag):
+        latest = tag[1:]
+    else:
+        latest = latest_apk_from_atom()
     state = "unknown"
-    version_pattern = r"(\d+(?:\.\d+)*)(?:-[0-9A-Za-z.+-]+)?"
     local_match = re.fullmatch(version_pattern, installed or "")
     latest_match = re.fullmatch(version_pattern, latest)
     if local_match and latest_match:
@@ -380,8 +408,6 @@ def third_party(name, apt_checked):
             asset["digest"],
         )
     if name == "hermes-desktop":
-        import runpy
-
         repair = runpy.run_path(str(BIN / "omarchy-repair-hermes-onboarding"))
         repair["inspect"](Path(target).parent)
         return record(
@@ -402,6 +428,8 @@ def checked(label, callback):
         return callback()
     except (
         OSError,
+        HTTPException,
+        ElementTree.ParseError,
         ValueError,
         TypeError,
         KeyError,
@@ -412,18 +440,25 @@ def checked(label, callback):
 
 
 def check():
-    rows = {
-        "apt": checked("APT · 当前配置的软件源", apt),
-        "desktop": checked("项目桌面组件 Release", desktop),
-        "apk": checked("Android APK", apk),
-    }
-    for kind, source in RUNTIME_SOURCES.items():
-        rows[kind] = checked(source, lambda kind=kind: runtime(kind))
-    for name, (source, _, _) in THIRD_PARTY.items():
-        rows[name] = checked(
-            source,
-            lambda name=name: third_party(name, rows["apt"]["state"] != "failed"),
-        )
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        core = {
+            "apt": pool.submit(checked, "APT · 当前配置的软件源", apt),
+            "desktop": pool.submit(checked, "项目桌面组件 Release", desktop),
+            "apk": pool.submit(checked, "Android APK", apk),
+        }
+        for kind, source in RUNTIME_SOURCES.items():
+            core[kind] = pool.submit(checked, source, lambda kind=kind: runtime(kind))
+        extra = {
+            name: pool.submit(checked, source, lambda name=name: third_party(name, False))
+            for name, (source, _, _) in THIRD_PARTY.items() if name not in APT_ORIGINS
+        }
+        apt_checked = core["apt"].result()["state"] != "failed"
+        for name in THIRD_PARTY.keys() & APT_ORIGINS.keys():
+            extra[name] = pool.submit(
+                checked, THIRD_PARTY[name][0], lambda name=name: third_party(name, apt_checked)
+            )
+        rows = {name: future.result() for name, future in core.items()}
+        rows.update((name, extra[name].result()) for name in THIRD_PARTY)
     if not rows["apk"]["installed_version"]:
         rows["apk"]["installed_version"] = os.getenv("OMARCHY_APK_VERSION_NAME")
     return rows
@@ -705,6 +740,9 @@ def main():
     parser.add_argument("target", nargs="?", choices=["desktop", "apt", "all"])
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.action in ("check", "apply", "menu"):
+        ensure_dns()
+        apply_local_proxy()
     if args.action == "sources":
         print(
             json.dumps(
