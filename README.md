@@ -147,7 +147,7 @@ You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the 
 
 | Step | What to do |
 | :--- | :--- |
-| **1 · Install APK** | Download `OmarchyAndroid-v1.0.4-arm64.apk` from [Releases](https://github.com/Audrey-cn/omarchy-android/releases) and open **Omarchy Android**. |
+| **1 · Install APK** | Download `OmarchyAndroid-v1.0.5-arm64.apk` from [Releases](https://github.com/Audrey-cn/omarchy-android/releases) and open **Omarchy Android**. |
 | **2 · Fetch Ubuntu 24.04** | Pick **GitHub Direct** or **China Mirror** and tap **Download and install desktop** (supports pause/resume and offline `rootfs.tar.zst` import). |
 | **3 · Launch or Go Server** | Tap **Launch desktop** (`Super + Space` for App Grid, `Super + D` for Bottom Dock) — or run `./scripts/home-server-mode.sh --with-tailscale --with-vnc` to pair with **[Oria](https://github.com/Audrey-cn/Oria)**. |
 
@@ -178,8 +178,8 @@ You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the 
 
 | Component | Baseline | Update Channel |
 | :--- | :--- | :--- |
-| **Android App (APK)** | **v1.0.4** (`versionCode 104`) | Same-signature APK updates preserve your Ubuntu guest and personal data. |
-| **Desktop Components** | **desktop-v1.0.29** | Updated explicitly from the in-desktop Update Center with rollback support. |
+| **Android App (APK)** | **v1.0.5** (`versionCode 105`) | Same-signature APK updates preserve your Ubuntu guest and personal data. |
+| **Desktop Components** | **desktop-v1.0.30** | Updated explicitly from the in-desktop Update Center with rollback support. |
 | **Pocket Server Stack** | **`openssh-server` · `wayvnc` · `tailscale`** | Pre-bundled in current Ubuntu images. Launch with `omarchy-pocket-server`. |
 | **Chromium / Playwright** | **128.0.6613.18** | Pinned for verified PRoot compatibility; Mozilla Firefox DEB + `ffmpeg` preinstalled. |
 | **Hermes Desktop** | **2026.9.7-7** | Reviewed upstream ARM64 build with fingerprinted onboarding, PTY &amp; venv repairs. |
