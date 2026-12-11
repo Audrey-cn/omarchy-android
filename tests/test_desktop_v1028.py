@@ -269,3 +269,54 @@ update-desktop-database() { :; }
     def test_theme_message_reports_24_themes(self):
         result, _, _ = self.run_installer("install.style.theme")
         self.assertIn("24 套", result.stdout)
+
+
+class WallpaperSelfHealTests(unittest.TestCase):
+    @staticmethod
+    def _load(name, filename):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader(name, str(BIN / filename))
+        spec = importlib.util.spec_from_loader(name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module
+
+    def test_theme_engine_ensure_bg_spawns_detached_when_missing(self):
+        theme_engine = self._load("theme_engine_v1029", "omarchy-theme-engine.py")
+        with tempfile.TemporaryDirectory() as temp:
+            bg = Path(temp) / "background.png"
+            bg.write_bytes(b"png")
+            with (
+                patch.object(theme_engine, "STATE_DIR", temp),
+                patch.object(theme_engine, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock", "WAYLAND_DISPLAY": "wayland-1"}),
+                patch("omarchy_session.matching_processes", return_value=[]),
+                patch.object(theme_engine.subprocess, "Popen") as popen,
+            ):
+                self.assertTrue(theme_engine.ensure_bg())
+            popen.assert_called_once()
+            args, kwargs = popen.call_args
+            self.assertEqual(args[0], ["swaybg", "-i", str(bg), "-m", "fill"])
+            self.assertTrue(kwargs["start_new_session"])
+            self.assertEqual(kwargs["stdin"], theme_engine.subprocess.DEVNULL)
+
+    def test_deck_bridge_self_heal_watchdog_respawns_missing_swaybg_detached(self):
+        bridge = self._load("deck_bridge_v1029", "omarchy-deck-bridge.py")
+        with tempfile.TemporaryDirectory() as temp:
+            bg = Path(temp) / "background.png"
+            bg.write_bytes(b"png")
+            with (
+                patch.object(bridge, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock", "WAYLAND_DISPLAY": "wayland-1"}),
+                patch("omarchy_session.matching_processes", return_value=[]),
+                patch.object(bridge.subprocess, "Popen") as popen,
+            ):
+                self.assertTrue(bridge._self_heal_wallpaper_once(str(bg)))
+            popen.assert_called_once()
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+            with (
+                patch.object(bridge, "wl_env", return_value={"SWAYSOCK": "/tmp/sway.sock"}),
+                patch("omarchy_session.matching_processes", return_value=[1234]),
+                patch.object(bridge.subprocess, "Popen") as popen_running,
+            ):
+                self.assertFalse(bridge._self_heal_wallpaper_once(str(bg)))
+            popen_running.assert_not_called()

@@ -685,6 +685,9 @@ def apply_target(target):
     if target in ("apt", "all"):
         print("▶ 正在升级 Linux 系统软件包 (APT)...")
         apt_upgrade()
+        theme_engine = BIN / "omarchy-theme-engine.py"
+        if theme_engine.exists():
+            subprocess.run([str(theme_engine), "ensure-bg"], check=False)
         print("▶ 正在刷新更新状态...")
         refresh()
         signal_waybar()

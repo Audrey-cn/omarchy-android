@@ -602,29 +602,107 @@ floating_modifier $mod normal
     bgs = sorted(glob.glob(f"{tpath}/backgrounds/*"))
     chosen_bg = bg_file if (bg_file and os.path.exists(bg_file)) else (bgs[0] if bgs else None)
     out_png = f"{STATE_DIR}/background.png"
+    meta_file = f"{STATE_DIR}/background.meta"
     if chosen_bg:
         with open(f"{STATE_DIR}/background.path", "w") as f:
             f.write(chosen_bg)
-        if chosen_bg.lower().endswith(".webp"):
-            subprocess.run(["dwebp", chosen_bg, "-o", out_png], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            subprocess.run(["convert", chosen_bg, out_png], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            st = os.stat(chosen_bg)
+            sig = f"{chosen_bg}:{st.st_mtime_ns}:{st.st_size}"
+        except OSError:
+            sig = ""
+        cached_sig = ""
+        if os.path.exists(meta_file):
+            try:
+                cached_sig = open(meta_file, encoding="utf-8").read().strip()
+            except OSError:
+                cached_sig = ""
+        if not (sig and cached_sig == sig and os.path.exists(out_png) and os.path.getsize(out_png) > 0):
+            tmp_png = f"{out_png}.tmp"
+            try:
+                if chosen_bg.lower().endswith(".webp"):
+                    subprocess.run(["dwebp", chosen_bg, "-o", tmp_png], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    subprocess.run(["convert", chosen_bg, tmp_png], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if os.path.exists(tmp_png) and os.path.getsize(tmp_png) > 0:
+                    os.replace(tmp_png, out_png)
+                    if sig:
+                        with open(meta_file, "w", encoding="utf-8") as mf:
+                            mf.write(sig)
+            finally:
+                if os.path.exists(tmp_png):
+                    try:
+                        os.unlink(tmp_png)
+                    except OSError:
+                        pass
 
     env = wl_env()
     # A full reload discards old bindings when changing modifier modes.
     subprocess.run(["swaymsg", "reload"], check=True, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # Restart swaybg on Wayland
+    # Restart swaybg detached from any terminal/PTY, overlapping new and old to avoid black flash.
     sys.dont_write_bytecode = True
-    from omarchy_session import stop_session_processes
-    stop_session_processes({"swaybg"}, env)
+    import omarchy_session
+    matcher = getattr(omarchy_session, "matching_processes", None)
+    old_swaybg = set(matcher({"swaybg"}, env)) if matcher else set()
     if os.path.exists(out_png):
-        subprocess.Popen(["swaybg", "-i", out_png, "-m", "fill"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not matcher:
+            omarchy_session.stop_session_processes({"swaybg"}, env)
+        new_proc = subprocess.Popen(
+            ["swaybg", "-i", out_png, "-m", "fill"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+        if old_swaybg:
+            import signal, time
+            time.sleep(0.25)
+            for pid in old_swaybg:
+                if pid != new_proc.pid:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+    elif old_swaybg or not matcher:
+        omarchy_session.stop_session_processes({"swaybg"}, env)
 
-    # Restart Official Waybar & reload Mako on Wayland
-    subprocess.run(["/usr/local/bin/omarchy_session.py", "mako", "reload"], env=env)
-    subprocess.Popen(["/usr/local/bin/launch-waybar"], env=env)
+    # Restart Official Waybar & reload Mako on Wayland (detached from caller PTY)
+    subprocess.run(["/usr/local/bin/omarchy_session.py", "mako", "reload"], env=env, check=False)
+    subprocess.Popen(
+        ["/usr/local/bin/launch-waybar"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+    return True
+
+
+def ensure_bg():
+    """Lightweight self-heal: respawn detached swaybg if missing in the current Wayland session."""
+    out_png = f"{STATE_DIR}/background.png"
+    if not os.path.exists(out_png):
+        return restore_theme()
+    env = wl_env()
+    sys.dont_write_bytecode = True
+    from omarchy_session import matching_processes
+    if matching_processes({"swaybg"}, env):
+        return True
+    subprocess.Popen(
+        ["swaybg", "-i", out_png, "-m", "fill"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
     return True
 
 if __name__ == "__main__":
@@ -640,6 +718,8 @@ if __name__ == "__main__":
         sys.exit(0 if apply_theme(sys.argv[2], bg) else 1)
     elif cmd == "restore":
         sys.exit(0 if restore_theme() else 1)
+    elif cmd == "ensure-bg":
+        sys.exit(0 if ensure_bg() else 1)
     elif cmd == "next-bg":
         tname = "tokyo-night"
         if os.path.exists(f"{STATE_DIR}/theme.name"):

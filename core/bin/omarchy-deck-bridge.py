@@ -14,6 +14,7 @@ import time
 import socket
 import subprocess
 import tempfile
+import threading
 
 CMD_PORT = 18901
 STATE_FILE = "/root/.local/state/omarchy/deck-orientation"
@@ -304,7 +305,41 @@ def handle_resize(msg):
     run_bg(f"swaymsg 'output X11-1 mode {w}x{h} scale {saved_scale}'")
 
 
+def _self_heal_wallpaper_once(bg_path="/root/.local/state/omarchy/current/background.png"):
+    """Silently respawn swaybg if sway is active and swaybg disappeared (e.g. after APT/terminal exit)."""
+    if not os.path.exists(bg_path):
+        return False
+    env = wl_env()
+    if not env.get("SWAYSOCK"):
+        return False
+    import sys
+    sys.dont_write_bytecode = True
+    from omarchy_session import matching_processes
+    if matching_processes({"swaybg"}, env):
+        return False
+    subprocess.Popen(
+        ["swaybg", "-i", bg_path, "-m", "fill"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+    return True
+
+
+def _self_heal_watchdog(interval=15.0):
+    while True:
+        time.sleep(interval)
+        try:
+            _self_heal_wallpaper_once()
+        except Exception:
+            pass
+
+
 def cmd_server():
+    threading.Thread(target=_self_heal_watchdog, daemon=True).start()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", CMD_PORT))
