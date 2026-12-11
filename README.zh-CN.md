@@ -147,7 +147,7 @@ omarchy-pocket-server --with-tailscale --with-vnc
 
 | 步骤 | 操作 |
 | :--- | :--- |
-| **1 · 安装 APK** | 从 [Releases](https://github.com/Audrey-cn/omarchy-android/releases) 下载 `OmarchyAndroid-v1.0.3-arm64.apk` 并打开 **Omarchy Android**。 |
+| **1 · 安装 APK** | 从 [Releases](https://github.com/Audrey-cn/omarchy-android/releases) 下载 `OmarchyAndroid-v1.0.4-arm64.apk` 并打开 **Omarchy Android**。 |
 | **2 · 拉取 Ubuntu 24.04** | 按网络选择 **GitHub 直连** 或 **国内加速**，点击**下载并安装桌面**（支持断点续传与本地 `rootfs.tar.zst` 离线导入）。 |
 | **3 · 进桌面或开服务器** | 点**启动桌面**（`Super + Space` 应用网格，`Super + D` 底部 Dock）——或执行 `./scripts/home-server-mode.sh --with-tailscale --with-vnc` 无缝接入 **[Oria](https://github.com/Audrey-cn/Oria)**。 |
 
@@ -178,8 +178,8 @@ omarchy-pocket-server --with-tailscale --with-vnc
 
 | 模块 | 当前基线 | 更新策略 |
 | :--- | :--- | :--- |
-| **Android App (APK)** | **v1.0.3** (`versionCode 103`) | 同签名 APK 覆盖升级完整保留既有 Ubuntu 与个人数据。 |
-| **桌面组件增量包** | **desktop-v1.0.28** | 在桌面更新中心显式一键更新，支持随时回滚上一版。 |
+| **Android App (APK)** | **v1.0.4** (`versionCode 104`) | 同签名 APK 覆盖升级完整保留既有 Ubuntu 与个人数据。 |
+| **桌面组件增量包** | **desktop-v1.0.29** | 在桌面更新中心显式一键更新，支持随时回滚上一版。 |
 | **口袋服务器套件** | **`openssh-server` · `wayvnc` · `tailscale`** | 新版镜像默认预装，在 guest 中用 `omarchy-pocket-server` 启动。 |
 | **Chromium / Playwright** | **128.0.6613.18** | 固定兼容基线；日常网页与视频默认预装 Mozilla Firefox DEB + `ffmpeg`。 |
 | **Hermes Desktop** | **2026.9.7-7** | 审核定版上游 ARM64 包，自动配套引导、PTY 与 venv 自愈。 |
