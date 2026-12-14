@@ -48,7 +48,7 @@ class BackupTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.output = self.root / "out"
         self.output.mkdir()
-        self.env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}")
+        self.env = dict(os.environ, COPYFILE_DISABLE="1", FIXTURE=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}")
         for name, script in {
             "adb": FAKE_ADB,
             "su": '#!/bin/sh\nexec sh "$@"\n',
