@@ -25,6 +25,97 @@ component = runpy.run_path(str(BIN / "omarchy-component-update"))
 runtime_update = runpy.run_path(str(BIN / "omarchy-runtime-update"))
 
 
+class ApplyDesktopTests(unittest.TestCase):
+    def apply(self, initial, refreshed=None, fail_install=False):
+        apply = updates["apply_desktop"]
+        output = io.StringIO()
+
+        def rows(states):
+            return {
+                name: updates["record"](name, states.get(name, "current"), installed="1", available="2")
+                for name in ("desktop", *updates["RUNTIME_SOURCES"])
+            }
+
+        before = rows(initial)
+
+        def check(name):
+            if before[name]["state"] == "failed":
+                raise RuntimeError("offline fixture")
+            return before[name]
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(apply.__globals__, BIN=Path(temp), desktop=lambda: check("desktop"),
+                       runtime=check, refresh=lambda: rows(refreshed or {}), signal_waybar=Mock()),
+            patch("subprocess.run") as install,
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(output),
+        ):
+            if fail_install:
+                install.side_effect = [None, subprocess.CalledProcessError(12, "fixture")]
+            status = apply()
+        return status, output.getvalue(), install.call_count
+
+    def test_bad_component_prevents_install_and_success_message(self):
+        for component in ("desktop", "browser", "graphics"):
+            for state in ("failed", "interrupted", "incompatible", "unknown"):
+                with self.subTest(component=component, state=state):
+                    rc, text, calls = self.apply({"desktop": "available", component: state})
+                    self.assertNotEqual(rc, 0)
+                    self.assertEqual(calls, 0)
+                    self.assertNotIn("已是最新", text)
+                    self.assertNotIn("更新完成", text)
+
+    def test_no_updates_is_a_successful_noop(self):
+        rc, text, calls = self.apply({"browser": "ahead"})
+        self.assertEqual((rc, calls), (0, 0))
+        self.assertIn("已是最新", text)
+
+    def test_successful_install_requires_fresh_component_receipts(self):
+        self.assertEqual(self.apply({"desktop": "available", "graphics": "available"})[0], 0)
+        for state in ("failed", "available", "incompatible"):
+            with self.subTest(state=state):
+                rc, text, calls = self.apply({"graphics": "available"}, {"graphics": state})
+                self.assertNotEqual(rc, 0)
+                self.assertEqual(calls, 1)
+                self.assertNotIn("更新完成", text)
+                self.assertNotIn("已是最新", text)
+
+    def test_menu_and_cli_check_report_runtime_errors(self):
+        main = updates["main"]
+        for action in ("menu", "check"):
+            for state in ("failed", "interrupted", "incompatible"):
+                rows = {key: updates["record"](key, "current")
+                        for key in ("desktop", "apt", *updates["RUNTIME_SOURCES"])}
+                rows["browser"]["state"] = state
+                with (
+                    self.subTest(action=action, state=state),
+                    patch.dict(main.__globals__, ensure_dns=Mock(), apply_local_proxy=Mock(),
+                               signal_waybar=Mock(), cached=dict, refresh=lambda: rows),
+                    patch("sys.argv", ["omarchy-updates", action]),
+                    patch("builtins.input", return_value="1"),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    self.assertNotEqual(main(), 0)
+
+    def test_waybar_does_not_call_a_failed_desktop_current_when_apt_has_updates(self):
+        rows = {key: updates["record"](key, "current")
+                for key in ("desktop", "apt", *updates["RUNTIME_SOURCES"])}
+        rows["graphics"]["state"] = "failed"
+        rows["apt"]["state"] = "available"
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            updates["waybar"](rows)
+        self.assertNotIn("桌面环境: 已最新", json.loads(output.getvalue())["tooltip"])
+
+    def test_partial_install_is_not_success(self):
+        rc, text, calls = self.apply({"desktop": "available", "browser": "available"},
+                                     fail_install=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(calls, 2)
+        self.assertNotIn("更新完成", text)
+
+
 class DownloadSetupTests(unittest.TestCase):
     def test_explicit_proxy_skips_loopback_probes(self):
         detect = downloads["detect_local_proxy"]

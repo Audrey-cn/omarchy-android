@@ -556,13 +556,20 @@ def waybar(rows):
         if info["desktop_available"]:
             avail = d_row.get("available_version") or "新版本"
             lines.append(f"Omarchy 桌面环境: 可更新 ({avail})")
+        elif d_row.get("state") not in ("current", "ahead") or any(
+            row.get("state") not in ("current", "ahead", "not-installed")
+            for row in info["runtime_rows"].values()
+        ):
+            lines.append("Omarchy 桌面环境: 需要重新检查")
         else:
             ver = d_row.get("installed_version")
             lines.append(f"Omarchy 桌面环境: 已最新{f' (v{ver})' if ver else ''}")
         if info["apt_available"]:
             lines.append(f"Linux 系统软件包: {info['apt_count']} 项可更新")
-        else:
+        elif info["apt_row"].get("state") == "current":
             lines.append("Linux 系统软件包: 已最新")
+        else:
+            lines.append("Linux 系统软件包: 需要重新检查")
     tooltip = "\n".join(lines) or "点击打开更新中心"
     print(
         json.dumps(
@@ -617,42 +624,50 @@ def apt_upgrade():
             raise
 
 
+def desktop_ready(rows, *, after=False):
+    """Do not report success if any of the three desktop sources is unresolved."""
+    for key in ("desktop", *RUNTIME_SOURCES):
+        row = rows.get(key) or {}
+        state = row.get("state", "unknown")
+        if state in ("current", "ahead"):
+            continue
+        if not after and state == "available" and row.get("available_version"):
+            continue
+        if key == "desktop" and state == "interrupted":
+            print("! 检测到上次桌面更新中断，请先执行「恢复上次桌面更新」", file=sys.stderr)
+        else:
+            print(f"! {key} [{state}] 无法确认组件状态：{row.get('detail', '')}", file=sys.stderr)
+        return False
+    return True
+
+
 def apply_desktop():
     print("▶ 正在检查 Omarchy 桌面环境更新...")
-    d = checked("项目桌面组件 Release", desktop)
-    updated = False
-    if d["state"] == "interrupted":
-        print("! 检测到上次桌面更新中断，请先执行「恢复上次桌面更新」")
-        return 1
-    if d["state"] == "available" and d.get("available_version"):
-        ver = d["available_version"]
-        print(f"▶ 正在安装 Omarchy 桌面环境 v{ver}...")
-        subprocess.run(
-            [
-                BIN / "omarchy-component-update",
-                "install",
-                "desktop",
-                "--version",
-                ver,
-            ],
-            env=_runtime_env(),
-            check=True,
-        )
-        updated = True
-    else:
-        ver = d.get("installed_version") or "当前版本"
-        print(f"✓ Omarchy 桌面本体已是最新 ({ver})")
-
+    rows = {"desktop": checked("项目桌面组件 Release", desktop)}
     for kind, label in RUNTIME_SOURCES.items():
-        r = checked(label, lambda kind=kind: runtime(kind))
-        if r["state"] == "available":
-            print(f"▶ 正在更新 {label}...")
-            subprocess.run(
-                [BIN / "omarchy-runtime-update", "install", kind],
-                env=_runtime_env(),
-                check=True,
-            )
-            updated = True
+        rows[kind] = checked(label, lambda kind=kind: runtime(kind))
+    if not desktop_ready(rows):
+        return 1
+
+    updated = False
+    for kind, row in rows.items():
+        if row["state"] != "available":
+            continue
+        if kind == "desktop":
+            ver = row["available_version"]
+            print(f"▶ 正在安装 Omarchy 桌面环境 v{ver}...")
+            args = [BIN / "omarchy-component-update", "install", "desktop", "--version", ver]
+        else:
+            print(f"▶ 正在更新 {RUNTIME_SOURCES[kind]}...")
+            args = [BIN / "omarchy-runtime-update", "install", kind]
+        try:
+            subprocess.run(args, env=_runtime_env(), check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"! {kind} 更新失败：{error}", file=sys.stderr)
+            if updated:
+                print("! 部分组件已更新，请重新检查组件状态。", file=sys.stderr)
+            return 1
+        updated = True
 
     if updated:
         theme_engine = BIN / "omarchy-theme-engine.py"
@@ -672,9 +687,14 @@ def apply_desktop():
                     start_new_session=True,
                 )
     print("▶ 正在刷新更新状态...")
-    refresh()
+    refreshed = refresh()
     signal_waybar()
-    print("✓ Omarchy 桌面环境更新完成")
+    if not desktop_ready(refreshed, after=True):
+        return 1
+    if updated:
+        print("✓ Omarchy 桌面环境更新完成")
+    else:
+        print("✓ Omarchy 桌面环境已是最新")
     return 0
 
 
@@ -715,7 +735,7 @@ def menu():
         for key in ("desktop", *RUNTIME_SOURCES, "apt"):
             if key in rows:
                 display({key: rows[key]})
-        return int(any(rows[k]["state"] == "failed" for k in ("desktop", "apt") if k in rows))
+        return int(not desktop_ready(rows) or rows.get("apt", {}).get("state") == "failed")
     if choice == "2":
         apt_upgrade()
         refresh()
@@ -774,7 +794,8 @@ def main():
     else:
         print("尚无检查记录")
     return int(
-        args.action == "check" and any(r["state"] == "failed" for r in rows.values())
+        args.action == "check"
+        and (not desktop_ready(rows) or any(r["state"] == "failed" for r in rows.values()))
     )
 
 
