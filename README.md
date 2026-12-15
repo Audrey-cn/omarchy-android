@@ -1,17 +1,14 @@
 <div align="center">
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/omarchy-cover-dark-mobile.webp" />
-  <source media="(max-width: 600px)" srcset="docs/assets/omarchy-cover-light-mobile.webp" />
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/omarchy-cover-dark.webp" />
-  <img src="docs/assets/omarchy-cover-light.webp" alt="Omarchy Android" width="100%" />
-</picture>
+<img src="docs/assets/omarchy-icon.png" alt="" width="84" height="84" />
 
-<p><strong>Your phone. A real ARM64 Linux &amp; AI workstation by day — and a ~3 W silent 24/7 Oria Pocket Server by night.</strong><br />
-An Omarchy-inspired <strong>Ubuntu 24.04 ARM64 + Sway Wayland</strong> desktop engineered from the ground up for Android touchscreens, keyboards, native ARM64 AI apps, and zero-port-forward Tailscale server mode — <strong>no root required</strong>.</p>
+# Omarchy Android
+
+<p><strong>Run Ubuntu 24.04 and Sway on an ARM64 Android phone or tablet without root.</strong><br />
+Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. The Redmi K90 Pro Max test on Android 17 covered both SSH and a VNC handshake through the tunnel.</p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases"><img src="https://img.shields.io/github/v/release/Audrey-cn/omarchy-android?include_prereleases&amp;style=flat-square&amp;label=Release&amp;labelColor=1A2030&amp;color=4E73C8" alt="Release"></a>
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><img src="https://img.shields.io/badge/APK-v1.0.5-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.5"></a>
   <img src="https://img.shields.io/badge/Android-ARM64_Rootless-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 Rootless">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/Companion-Oria_Pocket_Server-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="Companion: Oria Pocket Server"></a>
@@ -21,11 +18,11 @@ An Omarchy-inspired <strong>Ubuntu 24.04 ARM64 + Sway Wayland</strong> desktop e
 <p><strong>English</strong> | <a href="README.zh-CN.md"><strong>简体中文</strong></a></p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>Download APK</strong></a> ·
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><strong>Get the APK</strong></a> ·
   <a href="#-real-device-showcase">Showcase</a> ·
-  <a href="#-always-on-pocket-server--oria">Pocket Server × Oria</a> ·
+  <a href="#-pocket-server--oria">Pocket Server × Oria</a> ·
   <a href="#-how-omarchy-android-is-different">Why Omarchy</a> ·
-  <a href="#-30-second-quick-start">Quick Start</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
   <a href="#-real-device-verification-matrix">Verified Devices</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
@@ -34,15 +31,15 @@ An Omarchy-inspired <strong>Ubuntu 24.04 ARM64 + Sway Wayland</strong> desktop e
 
 ---
 
-```yaml
-# $ omarchy status --manifest
-product:    Omarchy Android — Rootless ARM64 Linux & AI Workstation + 24/7 Pocket Server
-stack:      Ubuntu 24.04 LTS ARM64 · Sway Wayland · Tokyo Night Bottom Dock · PRoot (or optional Root chroot)
-ai_apps:    Native ARM64 VS Code · Codex / ChatGPT Desktop · Claude Desktop + CC Switch · Hermes Desktop · Firefox + ffmpeg
-server:     Pre-bundled openssh-server + wayvnc + tailscale (--tun=userspace-networking · coexists with Clash / FlClash)
-companion:  Pairs natively with Oria (Audrey-cn/Oria) → ~3 W fanless 24/7 Bot-Computer with built-in battery UPS
-verified:   Redmi K90 Pro Max (Android 17 Rootless) & Redmi K20 Pro (ARM64) — live real-device screenshots below
-```
+## ⚡ Quick Start
+
+**Rootless app** · You need an ARM64 Android device (Android 9 or newer). Allow about 4.5 GB for the current image, download cache and installation margin. Check the space shown in the app. Download time depends on your connection.
+
+1. Get `OmarchyAndroid-v1.0.5-arm64.apk` from the [v1.0.5 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5). Install and open the app. The app includes the display and PRoot runtime. You can skip Termux.
+2. Refresh the [image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images), choose a compatible Ubuntu image, then tap **Download and install desktop**. You can pause, resume or import a matching `rootfs.tar.zst`.
+3. Tap **Launch desktop**. Look for the Sway desktop and top bar, then try the floating keyboard or press `Super + Space` to open the app grid.
+
+[Installation and updates](docs/initial-install.md#english) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english)
 
 ---
 
@@ -62,46 +59,43 @@ Every screenshot below was captured directly on real Android phones (**Redmi K90
 
 ---
 
-## 🔋 Always-On Pocket Server × Oria
+## 🔋 Pocket Server × Oria
 
-Give any idle ARM64 Android phone or tablet a second life: a **full mobile Linux &amp; AI workstation by day**, and a **~3 W silent 24/7 Bot-Computer with built-in battery UPS by night** — pairing seamlessly with **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)**:
+The [Oria](https://github.com/Audrey-cn/Oria) connection is optional. Choose the environment you want to reach. The app and an external Termux session have separate files and services.
 
-<p align="center">
-  <img src="docs/assets/omarchy-pocket-server-arch-en.webp" alt="Omarchy Android Dual-Role Architecture: Pocket ARM64 Linux/AI Workstation by day, ~3 W silent 24/7 Oria Pocket Server with pre-bundled SSH/WayVNC/Tailscale and Clash/FlClash coexistence by night" width="100%" />
-</p>
+| Where you work | How to start | What the remote desktop shows |
+| --- | --- | --- |
+| Inside the app’s Ubuntu desktop | Open a terminal in Sway. Check `omarchy-pocket-server --dry-run`. If the command is missing, check desktop component updates. | WayVNC can share the running Sway session. |
+| External Termux with a source checkout | From the repository root in Termux, check `bash scripts/home-server-mode.sh --dry-run`. | TigerVNC provides a separate display in Termux. |
 
-### Why an Idle Phone Beats a Mini-PC or Monthly Cloud VPS
+The checks above show settings without starting services. [Configure access first](docs/always-on-home-server.md#english). The launcher defaults to SSH on port 8022 with VNC off. Add `--with-vnc` for authenticated VNC on loopback and `--with-tailscale` for userspace Tailscale SSH on port 22. Keep the launcher running and start it manually after reboot.
 
-| Dimension | Cloud VPS / Hosted Agent VM | Mini-PC / x86 Home Server | **Idle Phone + Omarchy Android** |
-| :--- | :--- | :--- | :--- |
-| **Monthly Cost** | USD 10–40 / month forever | Hardware cost + electricity | **Free** (reuse a phone already in your drawer) |
-| **Power &amp; Noise** | Remote data center | 15–65 W + fan noise | **~3 W, 100% fanless silent** |
-| **Outage Protection** | Remote | Dies instantly without extra UPS | **Built-in battery UPS** (pair with 80% charge cap) |
-| **VPN Coexistence** | N/A | Manual routing | **`tailscaled --tun=userspace-networking`** coexists cleanly with Android **Clash / FlClash** |
-| **Oria Integration** | Manual setup | Manual SSH | Auto-detected by **Oria Settings → Pocket Server** (`SSH Exec` + `16:10 Frosted-Standby Bot Desktop`) |
+**What the device test established.** On the K90 Pro Max, Oria connected over SSH across networks and received an `RFB 003.008` handshake through the tunnel. [About 3 W at the wall](docs/always-on-home-server.md#english) is a light-load planning estimate. Power draw and overnight availability still need measurement on each device.
 
-### Out-of-the-Box &amp; One-Command Launch
+### Can you reconnect after locking the phone?
 
-Current Ubuntu rootfs images **pre-bundle `openssh-server`, `wayvnc`, and `tailscale`**. On older guests, update to desktop-v1.0.28 or later and use **Install → Service → Tailscale** to add them. After configuring WayVNC authentication, start Pocket Server from the guest desktop terminal. [Pocket Server setup](docs/always-on-home-server.md)
+Try the [lock-screen test](docs/always-on-home-server.md#lock-screen-test) after the first successful connection. Keep the network and charger state unchanged. Try each connection you used before locking.
 
-```bash
-omarchy-pocket-server --with-tailscale --with-vnc
+```mermaid
+flowchart TD
+  A["Connect while unlocked"] --> B["Lock for 10 minutes"]
+  B --> C{"Can you reconnect while locked?"}
+  C -->|Yes| D["Record which services responded"]
+  C -->|No| E["Unlock and retry. Record any manual restart"]
 ```
 
-> **Deep-Dive Guides:** **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)** (Remote Bot Desktop &amp; multi-agent workbench) · **[docs/always-on-home-server.md](docs/always-on-home-server.md)** (OEM anti-sleep, 80% charge cap, Clash/FlClash coexistence &amp; Oria pairing) · **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)** (launcher script)
+[Share a device report](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml) with the duration, result and any steps needed to reconnect. Remove addresses, credentials and personal details.
 
 ---
 
 ## 🧭 How Omarchy Android Is Different
 
-Most "Linux on Android" setups stop at a raw VNC window or a fragile terminal script. **Omarchy Android** solves the real last-mile bottlenecks of mobile ergonomics, PRoot stability, native ARM64 AI apps, and resilient distribution:
-
-| Pain Point | Typical Termux / VNC Hacks | **Omarchy Android** |
-| :--- | :--- | :--- |
-| **Touch &amp; Controls** | Requires invasive `SYSTEM_ALERT_WINDOW` overlays or clumsy mouse cursors | **Zero-permission in-process edge handle**, `0.70×` dual-mode floating OSK, R-corner safe margins &amp; portrait keyboard viewport auto-shrink |
-| **Startup &amp; Shutdown** | Black screen hangs; `kill -9` corrupts SQLite DBs &amp; leaves zombie `:xserver` | **Tokyo Night breathing splash**, 300 ms flash-free warm resume, single unified notification &amp; **`SIGTERM` graceful shutdown** |
-| **ARM64 AI Apps** | Hardlink errors in PRoot, missing `node-pty`, duplicate broken icons, DNS wiped by `systemd-resolved` | Pre-hardened **VS Code, Codex, Claude + CC Switch, Hermes &amp; Firefox + ffmpeg** with `UV_LINK_MODE=copy`, venv self-healer, universal WebKitGTK/Tauri paste &amp; icon deduplication |
-| **Downloads &amp; Updates** | Single GitHub link drops on mobile LTE or hits `403/429` API limits | **GitHub Direct / China Mirror / Custom Mirror**, HTTP `Range` resume, Releases Atom fallback, SHA-256 verification &amp; 1-click `recover` rollback |
+| Area | What to try |
+| --- | --- |
+| Touch and keyboard | Use the in-app edge handle, floating keyboard and portrait viewport adjustment without an Android overlay permission. |
+| Desktop sessions | Follow startup progress and stop the session from the Android notification. |
+| ARM64 applications | Try VS Code, Codex, Claude, Hermes or Firefox. See the device matrix below for the configurations tested. |
+| Updates | Choose a download mirror, resume interrupted transfers and check component versions separately from the APK. |
 
 ### Engineering Details Under the Hood
 
@@ -139,20 +133,6 @@ Most "Linux on Android" setups stop at a raw VNC window or a fragile terminal sc
 
 </details>
 
----
-
-## ⚡ 30-Second Quick Start
-
-You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the download cache and extracted Ubuntu 24.04 desktop.
-
-| Step | What to do |
-| :--- | :--- |
-| **1 · Install APK** | Download `OmarchyAndroid-v1.0.5-arm64.apk` from [Releases](https://github.com/Audrey-cn/omarchy-android/releases) and open **Omarchy Android**. |
-| **2 · Fetch Ubuntu 24.04** | Pick **GitHub Direct** or **China Mirror** and tap **Download and install desktop** (supports pause/resume and offline `rootfs.tar.zst` import). |
-| **3 · Launch or Go Server** | Tap **Launch desktop** (`Super + Space` for App Grid, `Super + D` for Bottom Dock) — or run `./scripts/home-server-mode.sh --with-tailscale --with-vnc` to pair with **[Oria](https://github.com/Audrey-cn/Oria)**. |
-
-[Full installation &amp; update guide](docs/initial-install.md) · [Published image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) · [Pocket Server guide](docs/always-on-home-server.md)
-
 ### Edge-Handle Gestures &amp; Core Shortcuts
 
 | Edge Handle Gesture | Action | Core Shortcut (`Super` or `Alt`) | Action |
@@ -167,10 +147,12 @@ You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the 
 
 ## ✅ Real-Device Verification Matrix
 
+These results span multiple builds. The [v1.0.5 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) covers an upgrade and keyboard checks on the K90. Separate K20 reports cover [initial installation](docs/reports/online-installer-k20-20261123.md) and [component updates on both routes](docs/reports/update-maintenance-k20-20261124.md#L39-L43). A fresh installation with the current APK and online image remains to be verified.
+
 | Device | OS &amp; Mode | Resolution | Verified Highlights |
 | :--- | :--- | :--- | :--- |
-| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · Rootless** | `2608 × 1200` (480 dpi) | Fresh image mirror install (`5.52 MB/s`), breathing splash + unified notification, `1.5×` onboarding, Bottom Dock, `fcitx5` Pinyin, PulseAudio, Firefox Bilibili HTML5 playback, **Pocket Server × Oria live acceptance** (`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` coexisting with FlClash VPN, live cross-network SSH &amp; `RFB 003.008` VNC tunnel into Oria) |
-| **Redmi K20 Pro** | **Android ARM64 · Rooted** | `2340 × 1080` | Clean-slate install, LTE mirror failover, APK in-place upgrade with 100% data retention, Update Center `recover` + re-upgrade, **Hermes Desktop** (MiMo + local terminal tool calling), **Claude Desktop + CC Switch** (3P Gateway + MiMo), **Codex / ChatGPT Desktop**, **VS Code**, **Helix** |
+| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · Rootless** | `2608 × 1200` (480 dpi) | Fresh image mirror install (`5.52 MB/s`), breathing splash + unified notification, `1.5×` onboarding, Bottom Dock, `fcitx5` Pinyin, PulseAudio, Firefox Bilibili HTML5 playback, **Oria connection check** (`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` coexisting with FlClash VPN, live cross-network SSH &amp; `RFB 003.008` VNC handshake through the Oria tunnel) |
+| **Redmi K20 Pro** | Rooted device, separate APK PRoot and root chroot runs | `2340 × 1080` | Clean-slate install, LTE mirror failover, APK in-place upgrade with data retained in this test, Update Center `recover` + re-upgrade, **Hermes Desktop** (MiMo + local terminal tool calling), **Claude Desktop + CC Switch** (3P Gateway + MiMo), **Codex / ChatGPT Desktop**, **VS Code**, **Helix** |
 
 ---
 
@@ -178,9 +160,10 @@ You need an **ARM64 Android phone or tablet** with ~4.5 GB free storage for the 
 
 | Component | Baseline | Update Channel |
 | :--- | :--- | :--- |
-| **Android App (APK)** | **v1.0.5** (`versionCode 105`) | Same-signature APK updates preserve your Ubuntu guest and personal data. |
-| **Desktop Components** | **desktop-v1.0.30** | Updated explicitly from the in-desktop Update Center with rollback support. |
-| **Pocket Server Stack** | **`openssh-server` · `wayvnc` · `tailscale`** | Pre-bundled in current Ubuntu images. Launch with `omarchy-pocket-server`. |
+| **Android app** | [v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) (`versionCode 105`) | Install over the existing signed app. Uninstalling removes its private data. |
+| **Initial Ubuntu image** | [Image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | For new installs. Check the image ID in the app. Refreshing the catalog leaves an installed desktop unchanged. |
+| **Desktop components** | [desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) | Check the installed version in the guest and update explicitly from the desktop Update Center. |
+| **Pocket Server** | `openssh-server`, `wayvnc`, `tailscale` | Listed in the [online image manifest](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv). [Check the launcher and configure access](docs/always-on-home-server.md#english) before use. |
 | **Chromium / Playwright** | **128.0.6613.18** | Pinned for verified PRoot compatibility; Mozilla Firefox DEB + `ffmpeg` preinstalled. |
 | **Hermes Desktop** | **2026.9.7-7** | Reviewed upstream ARM64 build with fingerprinted onboarding, PTY &amp; venv repairs. |
 | **Ubuntu Base** | **24.04 LTS ARM64** | Standard `apt` updates inside the guest. |
@@ -208,7 +191,7 @@ cd omarchy-android
 | Shared desktop scripts, Dock, App Grid, themes &amp; AI launchers | [`core/`](core/) |
 | Android app, installer, breathing splash, shutdown &amp; floating controls | [`apps/android/`](apps/android/) |
 | Root chroot &amp; legacy Termux PRoot runtimes | [`runtime/`](runtime/) |
-| Always-On Pocket Server guide &amp; launcher script | [docs/always-on-home-server.md](docs/always-on-home-server.md) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
+| Pocket Server guide &amp; launcher script | [docs/always-on-home-server.md](docs/always-on-home-server.md) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
 | Maintenance, development &amp; contributing guides | [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 **License &amp; Acknowledgments:** The Android application is based on **[Tiny Container](https://github.com/Cateners/tiny_container)** by Caten Hu and retains **GPL-3.0-or-later** ([COPYING](apps/android/COPYING)). The shared desktop core, Termux runtimes, Deck, and original documentation retain the root **[MIT license](LICENSE)**. Third-party components retain their respective licenses ([LICENSES.md](LICENSES.md)).

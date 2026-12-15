@@ -1,30 +1,40 @@
 # 首次安装与更新
 
-免 Root 一体 App 将 Android 界面、内嵌 X11 和配套 PRoot 放在精简 APK 内，Ubuntu 桌面与浏览器放在独立的初装镜像内。正式产品保留这一免 Root 路线和 Root chroot 路线；外部 Termux/X11/Deck 的免 Root 组合用于开发、调试和迁移。
+[简体中文](#新用户首次安装) · [English](#english)
+
+免 Root 一体 App 直接运行 Ubuntu 桌面，APK 包含 Android 界面、内嵌 X11 和 PRoot。桌面和浏览器单独下载。已 Root 的用户可选 [Root chroot 安装](#root-chroot-首次安装)。外部 Termux/X11/Deck 组合用于开发、调试和迁移。
 
 ## 当前交付状态
 
-当前公开 App 为约 33.8 MB 的 [v1.0.79-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.79-test)。已在 K20 测试从 72 同签名覆盖升级，以及隔离 App 的原生 SAF 离线导入和首次桌面显示。真模型与运行时验收分别记录在[本轮交付报告](reports/update-maintenance-k20-20261124.md)。
+以下记录核对于 2026-12-15。校验 `OmarchyAndroid-v1.0.5-arm64.apk` 时，可将本地 SHA-256 与[正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)核对。
 
-刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)可获取推荐的[初装镜像 `desktop-ubuntu24-91a120142609`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-91a120142609)，压缩包 904,766,052 字节，逻辑解压大小 2,620,243,891 字节。历史镜像 `desktop-ubuntu24-e55030353df6` 仍在目录中，也随 App 内置目录提供离线回退。两份镜像要求 App 版本代码至少为 64。本轮初装快照包含组件 1.0.0；安装后可显式更新到桌面 1.0.3。
+```text
+6fba01ed8c8eeb6991fbb01b5d30f3ffc76db9d0aec9afd69013d9404c29466c
+```
 
-旧版 [v1.0.72-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.72-test) 的首次安装验收覆盖了目录刷新、下载中断恢复、完整镜像在线下载安装及本地离线导入。完整在线下载使用当轮隔离验收环境，条件见[历史结果](reports/online-installer-k20-20261123.md)。
+| 下载项 | 对应版本与用途 |
+| --- | --- |
+| [Android App v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) | `versionCode 105`，ARM64，Android 9 或更高。APK 共 29,088,852 字节。 |
+| [在线镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | 本次核对的条目是 [`desktop-ubuntu24-6c8d51b24f4c`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-6c8d51b24f4c)，要求 `arm64-v8a` 和 APK 版本代码至少 64。目录可能更新，下载前核对所选 ID。 |
+| [桌面组件 desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) | 在 Ubuntu 桌面内单独更新。APK 版本、镜像 ID 和已装组件版本各自独立。 |
+
+v1.0.5 发布记录覆盖 Redmi K90 Pro Max（Android 17，免 Root）从 v1.0.4 覆盖升级，以及配合桌面 1.0.30 的键盘工作区切换。此记录只验证了升级路径。旧版 K20 的首次安装结果见[历史验收](#历史验收)。
 
 ## 新用户首次安装
 
-1. 从项目 [v1.0.79-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.79-test) Release 安装 `arm64-v8a` APK。无需另装 Termux 或 Termux:X11。
-2. 打开 App，在“安装 Omarchy 桌面”页面选择初始镜像。列表只提供与当前 App 和架构兼容的版本；“刷新可用镜像”读取项目发布的目录。没有兼容条目时，先等待镜像发布或更新 App。
-3. 查看页面显示的下载量与空间要求，点击“下载并安装桌面”。需要为下载缓存、解压后的桌面和至少 512 MiB 余量留出空间。下载显示实际字节进度与通知；校验和解压显示等待状态。
-4. 可点击“暂停下载”，之后点击“继续下载并安装”。已下载内容与任务信息保存在磁盘；进程退出或设备重启后，重新打开 App 继续任务。网络中断后也可继续，不需要每次从头下载。“取消下载”清理该任务的下载缓存。
-5. 安装完成后点击“启动桌面”。新手引导等待当前桌面和 X11 视口就绪；等待超时可重试或跳过。
+1. 在 ARM64 手机上安装 [`OmarchyAndroid-v1.0.5-arm64.apk`](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)，无需另装 Termux 或 Termux:X11。
+2. 打开 App，在「安装 Omarchy 桌面」页点「刷新可用镜像列表」，核对所选镜像 ID。首次显示的可能是缓存或随包目录。若没有兼容项，请先检查架构、APK 版本和网络。已有下载任务会继续使用原镜像。
+3. 按页面提示预留空间，点「下载并安装桌面」。以 `6c8d51b24f4c` 为例，首次下载 933,708,481 字节，解压约 2,969,413,233 字节，另留 512 MiB，合计约 4.44 GB。安装其他应用和保存文件还需要额外空间。
+4. 网络中断或重启后，重新打开 App 点「继续下载并安装」。手动「暂停下载」保留进度，「取消下载」会清理此次下载缓存。续传会核对资源身份与服务器响应，安装前检查完整长度和 SHA-256。解压在暂存目录进行，已有桌面会阻止初装覆盖。
+5. 点「启动桌面」。若引导等待超时，可重试或跳过。看到桌面后打开 Ubuntu 终端，执行 `cat /etc/os-release`，确认能看到 Ubuntu 版本并输入命令。再运行 `omarchy-component-update status --json` 查看组件版本。若没有更新器，按[旧镜像接入步骤](component-updates.md)操作。
 
-镜像必须通过完整字节长度与 SHA256 校验。续传会核对资源身份与服务器的范围响应，不能把不同镜像拼接后安装。安装先解压到独立暂存目录，通过必要文件及配置检查后才登记桌面；已有桌面目录会阻止首次安装覆盖。失败后可继续或重试。
+想试口袋服务器时，先运行 `command -v omarchy-pocket-server`。镜像目录的发布说明标注桌面核心 1.0.28，[`packages.tsv`](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv) 中的 `omarchy-android-desktop` 标为 1.0.0。以本机查询结果为准。命令缺失时先在「更新与维护」更新桌面组件，再按[服务器指南](always-on-home-server.md#简体中文)操作。
 
 ## 离线导入
 
-在联网设备上取得所选目录条目对应的原始 `rootfs.tar.zst`，复制到手机。先在安装页面选择对应的初始镜像版本，再点击“从本地镜像安装”并选择文件。导入会核对该条目的大小和 SHA256，文件必须与所选版本完全匹配；随意改名、其他版本或个人环境备份不能作为该条目的替代品。离线使用仍需要随包或已缓存的匹配目录。
+在联网设备上下载**所选 ID 对应的** `rootfs.tar.zst`，复制到手机。安装页选择同一 ID，展开「离线导入与镜像源」，点「从本地 .tar.zst 镜像导入」。App 按目录条目核对文件大小和 SHA-256。即使文件同名，不同版本的压缩包和个人环境备份也不能混用。
 
-已有用户的同名容器重新导入属于重装操作，不是日常更新入口。个人环境备份与换机迁移应另行处理。
+离线时，手机上必须已有匹配的缓存或[随包目录](../apps/android/app/src/main/assets/initial-images.json)。随包回退条目是 [`desktop-ubuntu24-e55030353df6`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-e55030353df6)。若只看到该条目，先联网刷新到需要的版本，或获取回退条目对应的文件。已有桌面请按下表更新，重新导入属于重装。
 
 ## App、Ubuntu 与镜像各自如何更新
 
@@ -45,7 +55,7 @@
 在已 Root 的 ARM64 Android 手机上，从完整的可信仓库工作副本运行 `./install.sh --mode chroot --inspect` 查看镜像摘要和目标状态。准备 BusyBox（默认使用 Magisk 的 `/data/adb/magisk/busybox`，也可设置 `OMARCHY_BUSYBOX`）、`zstd` 及支持私有挂载命名空间的内核。桌面显示还需外部 Termux:X11。
 
 - `./install.sh --mode chroot --dry-run` 检查设备能力和空间。
-- `./install.sh --mode chroot` 下载并核验安装器固定的公开镜像。已取得匹配镜像时可加 `--image /path/to/rootfs.tar.zst` 离线导入。
+- `./install.sh --mode chroot` 下载并核验[安装器](../runtime/chroot/install-clean.sh)固定的 `desktop-ubuntu24-e55030353df6`。已取得匹配镜像时可加 `--image /path/to/rootfs.tar.zst` 离线导入。
 - 安装器仅接收空闲的 `/data/omarchy-chroot` 目标。已有 Ubuntu 环境可继续使用原路径。导入完成后以安装目录中的 `start-omarchy.sh` 启动，默认连接 Termux:X11 的 `:0`，可显式选用另一空闲显示编号。启动命令与并行会话示例见 [Root 冷安装与桌面启动](root-chroot.md)。
 
 ## 发布规则
@@ -53,3 +63,26 @@
 初装镜像只从云端干净环境构建，附带精确大小、SHA256、镜像组装提交、组件构建提交和许可信息，不使用手机个人系统快照。版本化镜像使用独立的 `desktop-ubuntu24-<sha12>` Release，设置为非 latest；镜像目录指向已发布的固定资源，随包目录提供离线回退。已发布的目录入口为项目拥有的 `desktop-images` Release 下的 `catalog.json`。
 
 频繁的精简 APK 构建与低频的初装镜像构建独立进行。App 使用正常应用 Release；镜像发布不抢占 App 的 latest 入口。Release 附件和验证记录是判断可用版本的依据，工作流存在或本地构建成功不代表已经公开发布。
+
+## 历史验收
+
+- [v1.0.79-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.79-test) 在 K20 上测试了从 72 同签名覆盖升级、隔离 App 的原生 SAF 离线导入和首次桌面显示。见[交付报告](reports/update-maintenance-k20-20261124.md)。
+- [v1.0.72-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.72-test) 覆盖了目录刷新、下载中断恢复、完整镜像在线下载安装及本地离线导入。完整在线下载使用当轮隔离验收环境，见[测试条件和结果](reports/online-installer-k20-20261123.md)。
+
+## English
+
+Versions checked on 2026-12-15. Compare the APK’s SHA-256 with the [v1.0.5 release notes](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) before installation.
+
+### First launch on an unrooted phone
+
+1. On ARM64 Android 9 or later, install [`OmarchyAndroid-v1.0.5-arm64.apk`](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) (version code 105, 29,088,852 bytes). The app includes X11 and PRoot. No Termux installation is needed.
+2. On **Install Omarchy Desktop**, tap **Refresh available images** and check the selected ID. The first list may come from the cache or bundled catalog. The [online catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) entry checked here is [`desktop-ubuntu24-6c8d51b24f4c`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-6c8d51b24f4c), for `arm64-v8a` and APK version code 64 or higher. An existing download keeps its original image.
+3. Check the storage estimate and tap **Download and install desktop**. Allow about 4.44 GB for this image, including the 933,708,481-byte download, 2,969,413,233 unpacked bytes and 512 MiB of headroom. Use **Pause download** to keep progress, then **Resume download and installation** after a pause, interruption or reboot. **Cancel download** clears that download's cache.
+4. Tap **Launch desktop**. Open a terminal and run `cat /etc/os-release`. Check that you can type and see the Ubuntu version. Run `omarchy-component-update status --json` to check the installed component. If the command is missing, see the [bootstrap steps](component-updates.md#english).
+5. To try [Pocket Server](always-on-home-server.md#english), run `command -v omarchy-pocket-server`. If missing, update the desktop component in **Updates & maintenance** first. The image notes mention desktop core 1.0.28. The base package in [`packages.tsv`](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv) is labeled 1.0.0.
+
+### Offline installation and updates
+
+- Download `rootfs.tar.zst` for the **exact ID** shown in the cached or bundled catalog. Choose **Offline import and mirrors → Import a local .tar.zst image**. File size and SHA-256 must match. If only [`desktop-ubuntu24-e55030353df6`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-e55030353df6) appears, use that image or refresh online before importing a newer one. The separate [root chroot installer](../runtime/chroot/install-clean.sh) also pins `e55030353df6` and uses external Termux:X11. See the [chroot guide](root-chroot.md).
+- For an existing desktop, install a compatible APK with the same signature in place. Uninstalling or clearing app data deletes the private guest. Use APT for Ubuntu packages and the desktop updater for [desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) and managed runtimes. New images are for fresh installs.
+- The v1.0.5 release documents an upgrade from v1.0.4 and a keyboard workspace test with desktop 1.0.30 on a rootless Redmi K90 Pro Max running Android 17. The [earlier K20 installer tests](#历史验收) cover older builds. Fresh installation of this exact combination still needs a device report.

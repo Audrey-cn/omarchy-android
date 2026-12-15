@@ -57,6 +57,19 @@ body:
     validations:
       required: true
   - type: textarea
+    id: lock_screen
+    attributes:
+      label: Lock-screen reconnection / 锁屏重连（选填）
+      description: |
+        Optional. Try a fresh connection while the phone is still locked. Mark SSH and VNC separately. Remove addresses, keys, passwords and tokens.
+        选填。请在手机仍锁屏时尝试新连接，分别记录 SSH 和 VNC。请移除地址、密钥、密码与令牌。
+      placeholder: |
+        Before locking / 锁屏前已连通的服务
+        Minutes locked, power and network / 锁屏分钟数、充电和网络状态
+        SSH and VNC while locked / 锁屏中分别记录 SSH、VNC 成功、失败或未测
+        After unlocking / 解锁后重试结果
+        Manual recovery (if any) / 手动恢复步骤（如有）
+  - type: textarea
     id: evidence
     attributes:
       label: Evidence and workarounds / 证据与解决办法

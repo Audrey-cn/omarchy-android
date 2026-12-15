@@ -1,17 +1,14 @@
 <div align="center">
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/omarchy-cover-dark-mobile.webp" />
-  <source media="(max-width: 600px)" srcset="docs/assets/omarchy-cover-light-mobile.webp" />
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/omarchy-cover-dark.webp" />
-  <img src="docs/assets/omarchy-cover-light.webp" alt="Omarchy Android" width="100%" />
-</picture>
+<img src="docs/assets/omarchy-icon.png" alt="" width="84" height="84" />
 
-<p><strong>把你的手机，变成白天顺手的 ARM64 Linux &amp; AI 随身工作站，夜间 ~3 W 静音 24/7 的 Oria 口袋服务器。</strong><br />
-专为 Android 触控屏、外接键盘、原生 ARM64 AI 桌面生态与 Tailscale 零公网暴露组网打磨的 <strong>Ubuntu 24.04 ARM64 + Sway Wayland</strong> 桌面——<strong>开箱免 Root</strong>。</p>
+# Omarchy Android
+
+<p><strong>在 ARM64 安卓手机或平板上运行 Ubuntu 24.04 和 Sway 桌面，免 Root。</strong><br />
+在手机上用触屏或键盘操作，也可以从 Oria 远程连接。Redmi K90 Pro Max 的 Android 17 实机测试记录了跨网 SSH 连接和隧道内的 VNC 握手。</p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases"><img src="https://img.shields.io/github/v/release/Audrey-cn/omarchy-android?include_prereleases&amp;style=flat-square&amp;label=%E7%89%88%E6%9C%AC&amp;labelColor=1A2030&amp;color=4E73C8" alt="发行版本"></a>
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><img src="https://img.shields.io/badge/APK-v1.0.5-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.5"></a>
   <img src="https://img.shields.io/badge/Android-ARM64_%E5%85%8D_Root-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 免 Root">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/%E5%8D%8F%E5%90%8C%E9%A1%B9%E7%9B%AE-Oria_%E5%8F%A3%E8%A2%8B%E6%9C%8D%E5%8A%A1%E5%99%A8-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="协同项目：Oria 口袋服务器"></a>
@@ -21,11 +18,11 @@
 <p><a href="README.md"><strong>English</strong></a> | <strong>简体中文</strong></p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases"><strong>下载最新 APK</strong></a> ·
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><strong>下载正式 APK</strong></a> ·
   <a href="#-真机实拍展示">实机展示</a> ·
-  <a href="#-常驻口袋服务器--oria">口袋服务器 × Oria</a> ·
+  <a href="#-口袋服务器--oria">口袋服务器 × Oria</a> ·
   <a href="#-为什么选择-omarchy-android">核心差异</a> ·
-  <a href="#-30-秒快速上手">快速上手</a> ·
+  <a href="#-快速上手">快速上手</a> ·
   <a href="#-双机型实机验证矩阵">验证矩阵</a> ·
   <a href="docs/ARCHITECTURE.md">架构文档</a>
 </p>
@@ -34,15 +31,15 @@
 
 ---
 
-```yaml
-# $ omarchy status --manifest
-product:    Omarchy Android — 免 Root ARM64 Linux & AI 随身工作站 + 24/7 口袋服务器
-stack:      Ubuntu 24.04 LTS ARM64 · Sway Wayland · Tokyo Night 底部 Dock · PRoot（及可选 Root chroot）
-ai_apps:    原生 ARM64 VS Code · Codex / ChatGPT Desktop · Claude Desktop + CC Switch · Hermes Desktop · Firefox + ffmpeg
-server:     开箱预装 openssh-server + wayvnc + tailscale（--tun=userspace-networking · 与安卓 Clash / FlClash 共存）
-companion:  原生协同 Oria（Audrey-cn/Oria）→ 约 3 W 零风扇 24/7 Bot 专属电脑，自带手机电池天然 UPS
-verified:   Redmi K90 Pro Max（Android 17 纯非 Root）& Redmi K20 Pro（ARM64）— 以下均为真机实拍
-```
+## ⚡ 快速上手
+
+**免 Root 一体 App** · 适用于 Android 9 及以上的 ARM64 手机或平板。当前镜像、下载缓存和安装余量合计约需 4.5 GB，以 App 显示的空间需求为准。下载时间取决于网络。
+
+1. 到 [v1.0.5 正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) 下载 `OmarchyAndroid-v1.0.5-arm64.apk`，安装并打开。App 已内置显示组件和 PRoot，无需另装 Termux。
+2. 刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)，选择兼容的 Ubuntu 镜像，点击**下载并安装桌面**。支持暂停续传，也可以导入匹配的 `rootfs.tar.zst`。
+3. 点击**启动桌面**。看到 Sway 桌面和顶栏后，试用悬浮键盘，或按 `Super + Space` 打开应用网格。
+
+[安装与更新](docs/initial-install.md#新用户首次安装) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文)
 
 ---
 
@@ -62,46 +59,43 @@ verified:   Redmi K90 Pro Max（Android 17 纯非 Root）& Redmi K20 Pro（ARM64
 
 ---
 
-## 🔋 常驻口袋服务器 × Oria
+## 🔋 口袋服务器 × Oria
 
-让抽屉里闲置的 ARM64 安卓手机或平板榨出最大价值：**白天是掌上完整 Linux &amp; AI 工作站，夜间是约 3 W 静音、自带电池 UPS 的 24/7 个人服务器**——与 **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)** 原生协同：
+可以按需从 [Oria](https://github.com/Audrey-cn/Oria) 远程连接。先确认想访问哪个环境。一体 App 和外部 Termux 各有自己的文件和服务。
 
-<p align="center">
-  <img src="docs/assets/omarchy-pocket-server-arch-zh.webp" alt="Omarchy Android 双角色架构图：白天随身 ARM64 Linux/AI 工作站，夜间约 3 W 静音 24/7 Oria 口袋服务器（预装 SSH/WayVNC/Tailscale，与 Clash/FlClash 共存）" width="100%" />
-</p>
+| 操作环境 | 启动前检查 | 远程桌面显示的内容 |
+| --- | --- | --- |
+| 一体 App 内的 Ubuntu 桌面 | 在 Sway 终端运行 `omarchy-pocket-server --dry-run`。找不到命令时，先检查桌面组件更新。 | WayVNC 可共享正在运行的 Sway 桌面。 |
+| 另装的 Termux，已有源码 | 在 Termux 的仓库根目录运行 `bash scripts/home-server-mode.sh --dry-run`。 | TigerVNC 在 Termux 中提供独立的显示会话。 |
 
-### 为什么旧手机比迷你主机或按月租云 VPS 更香？
+以上检查只显示设置，不启动服务。请先按[连接指南](docs/always-on-home-server.md#简体中文)配置认证。启动器默认使用 SSH 端口 8022，VNC 默认关闭。加 `--with-vnc` 可在回环地址启用带认证的 VNC，加 `--with-tailscale` 则使用用户态 Tailscale SSH，端口为 22。使用期间保持启动器运行，手机重启后需要手动启动。
 
-| 维度 | 云端 VPS / 租用 Agent 沙箱 | 迷你主机 / x86 家用服务器 | **闲置安卓手机/平板 + Omarchy Android** |
-| :--- | :--- | :--- | :--- |
-| **持续成本** | 每月固定续费 | 购机成本 + 电费 | **0 元硬件新增**（直接盘活手边闲置设备） |
-| **功耗与噪音** | 远端机房 | 15–65 W + 风扇噪音 | **约 3 W，100% 零风扇静音** |
-| **断电保护** | 远端 | 停电即断，需另配 UPS | **手机内置电池天然 UPS**（配合 80% 充电上限护电池） |
-| **梯子 / VPN 共存** | 不适用 | 需手动折腾路由 | **`tailscaled --tun=userspace-networking`** 与安卓 **Clash / FlClash** 100% 共存 |
-| **Oria 原生联动** | 手动配置 | 手动配 SSH | **Oria 设置 → 口袋服务器** 自动发现节点，单主机统一管理 **SSH 执行 + 16:10 磨砂待机远程桌面** |
+**实机验证范围**　Redmi K90 Pro Max 上，Oria 跨网 SSH 连接成功，并通过隧道收到 `RFB 003.008` 握手。[插座侧约 3 W](docs/always-on-home-server.md#简体中文) 是轻载规划估算。实际功耗和整夜在线情况需要在各自设备上另测。
 
-### 开箱即用与一条命令启动
+### 锁屏后还能重新连接吗？
 
-新版 Ubuntu 根文件系统镜像已**默认预装 `openssh-server`、`wayvnc` 与 `tailscale`**。旧版 guest 可升级至 desktop-v1.0.28 或更高版本，再通过**安装 → 服务 → Tailscale**补装。配置 WayVNC 认证后，在 guest 的桌面终端启动口袋服务器。[口袋服务器配置](docs/always-on-home-server.md#简体中文)
+首次连通后可以做一次[锁屏重连测试](docs/always-on-home-server.md#锁屏重连测试)。保持网络和充电状态不变，分别复测锁屏前已连通的服务。
 
-```bash
-omarchy-pocket-server --with-tailscale --with-vnc
+```mermaid
+flowchart TD
+  A["亮屏时确认连接成功"] --> B["锁屏 10 分钟"]
+  B --> C{"保持锁屏，能重新连接吗？"}
+  C -->|能| D["记录仍能响应的服务"]
+  C -->|不能| E["解锁后重试，记录是否需要手动重启服务"]
 ```
 
-> **完整实战入口：** **[Audrey-cn/Oria](https://github.com/Audrey-cn/Oria)**（远程 Bot 桌面与多智能体工作台）· **[docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文)**（各厂商防杀后台、80% 充电上限、Clash/FlClash 共存与 Oria 配对全教程）· **[scripts/home-server-mode.sh](scripts/home-server-mode.sh)**（启动器脚本源码）
+欢迎[提交设备报告](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml)，写下时长、结果和恢复步骤。请先移除地址、凭据与个人信息。
 
 ---
 
 ## 🧭 为什么选择 Omarchy Android？
 
-市面上大多数“手机跑 Linux”只停留在“勉强连上 VNC”或脆弱的终端脚本。**Omarchy Android** 实打实啃掉了移动端交互、PRoot 疑难杂症、原生 ARM64 AI 桌面生态与国内/全球容灾分发的全部“最后一公里”：
-
-| 常见痛点 | 传统 Termux / VNC 拼凑方案 | **Omarchy Android** |
-| :--- | :--- | :--- |
-| **小屏触控与输入** | 动辄索要悬浮窗权限，鼠标难点、软键盘挡命令行 | **零悬浮窗权限贴边呼吸手柄**、`0.70×` 双模式悬浮软键盘、R 角安全留白、竖屏软键盘自动收缩视口 |
-| **启动与后台关机** | 黑屏发呆；强杀进程易损毁 SQLite 数据库并残留僵尸 `:xserver` | **Tokyo Night 呼吸启动页**、300 ms 热恢复零闪烁、单张通知栏卡片 + **`SIGTERM` 优雅落盘关机** |
-| **ARM64 AI 应用适配** | PRoot 硬链接报错、缺 `node-pty`、图标重复错乱、`systemd-resolved` 破坏 DNS | 全栈跑通 **VS Code、Codex、Claude + CC Switch、Hermes 与 Firefox + ffmpeg**，内置 `UV_LINK_MODE=copy`、venv 自愈、WebKitGTK/Tauri 通用粘贴与图标严格去重 |
-| **镜像下载与升级** | 单一 GitHub 源在移动弱网断流或遭遇 API `403/429` 限流 | **GitHub 直连 / 国内加速 / 自定义镜像**、同源 HTTP `Range` 续传、Atom 降级、SHA-256 兜底与一键 `recover` 回滚 |
+| 场景 | 可以试试 |
+| --- | --- |
+| 小屏触控 | 贴边手柄、悬浮键盘和竖屏视口调整都在应用内完成，无需系统悬浮窗权限。 |
+| 桌面会话 | 启动时可以查看进度，也可以从安卓通知栏关闭桌面。 |
+| ARM64 应用 | 试用 VS Code、Codex、Claude、Hermes 或 Firefox。已测组合见下方实机矩阵。 |
+| 下载与更新 | 支持选择镜像、断点续传，桌面组件和 APK 可分别检查更新。 |
 
 ### 深入工程细节（按需展开）
 
@@ -139,20 +133,6 @@ omarchy-pocket-server --with-tailscale --with-vnc
 
 </details>
 
----
-
-## ⚡ 30 秒快速上手
-
-准备一台 **ARM64 Android 手机或平板**，预留约 4.5 GB 可用空间用于下载缓存与解压后的 Ubuntu 24.04 桌面。
-
-| 步骤 | 操作 |
-| :--- | :--- |
-| **1 · 安装 APK** | 从 [Releases](https://github.com/Audrey-cn/omarchy-android/releases) 下载 `OmarchyAndroid-v1.0.5-arm64.apk` 并打开 **Omarchy Android**。 |
-| **2 · 拉取 Ubuntu 24.04** | 按网络选择 **GitHub 直连** 或 **国内加速**，点击**下载并安装桌面**（支持断点续传与本地 `rootfs.tar.zst` 离线导入）。 |
-| **3 · 进桌面或开服务器** | 点**启动桌面**（`Super + Space` 应用网格，`Super + D` 底部 Dock）——或执行 `./scripts/home-server-mode.sh --with-tailscale --with-vnc` 无缝接入 **[Oria](https://github.com/Audrey-cn/Oria)**。 |
-
-[完整安装与更新指南](docs/initial-install.md) · [公开镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) · [口袋服务器配置全指南](docs/always-on-home-server.md#简体中文)
-
 ### 贴边手柄手势与核心快捷键
 
 | 贴边手柄手势 | 功能 | 核心快捷键（`Super` / `Alt` 双修饰键） | 功能 |
@@ -167,10 +147,12 @@ omarchy-pocket-server --with-tailscale --with-vnc
 
 ## ✅ 双机型实机验证矩阵
 
-| 测试机型 | 系统与权限 | 分辨率 | 已闭环实测项 |
+下表汇总多个版本和轮次。K90 的 [v1.0.5 发布记录](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)覆盖了升级和键盘操作。K20 的[首次安装](docs/reports/online-installer-k20-20261123.md)与[两种环境下的组件更新](docs/reports/update-maintenance-k20-20261124.md#L39-L43)有独立记录。当前 APK 与在线镜像组合的全新安装仍待验证。
+
+| 测试机型 | 系统与权限 | 分辨率 | 已测试项目 |
 | :--- | :--- | :--- | :--- |
-| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · 纯非 Root** | `2608 × 1200` (480 dpi) | 最新镜像国内加速（峰值 `5.52 MB/s`）、呼吸启动页 + 单通知栏卡片、`1.5×` 引导、底部 Dock、`fcitx5` 拼音、PulseAudio、Firefox B 站 HTML5 视频与弹幕、**口袋服务器 × Oria 实机闭环**（`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` 与 FlClash VPN 完美共存，跨网 SSH 与 `RFB 003.008` VNC 隧道直连 Oria 远程桌面） |
-| **Redmi K20 Pro** | **Android ARM64 · 已 Root** | `2340 × 1080` | 干净首装、LTE 多源容灾切换、APK 覆盖升级 100% 保留数据、更新中心 `recover` 回滚与重升、**Hermes Desktop**（MiMo + 本地终端 Tool Calling）、**Claude Desktop + CC Switch**（3P 网关 + MiMo）、**Codex / ChatGPT Desktop**、**VS Code**、**Helix** |
+| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · 纯非 Root** | `2608 × 1200` (480 dpi) | 镜像国内加速（峰值 `5.52 MB/s`）、呼吸启动页 + 单通知栏卡片、`1.5×` 引导、底部 Dock、`fcitx5` 拼音、PulseAudio、Firefox B 站 HTML5 视频与弹幕、**Oria 连接检查**（`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` 与 FlClash VPN 在本次测试中共存，跨网 SSH 与 `RFB 003.008` VNC 隧道握手） |
+| **Redmi K20 Pro** | 已 Root 设备，分轮测试一体 APK 的 PRoot 和 Root chroot | `2340 × 1080` | 干净首装、LTE 多源容灾切换、APK 覆盖升级后数据保留、更新中心 `recover` 回滚与重升、**Hermes Desktop**（MiMo + 本地终端 Tool Calling）、**Claude Desktop + CC Switch**（3P 网关 + MiMo）、**Codex / ChatGPT Desktop**、**VS Code**、**Helix** |
 
 ---
 
@@ -178,9 +160,10 @@ omarchy-pocket-server --with-tailscale --with-vnc
 
 | 模块 | 当前基线 | 更新策略 |
 | :--- | :--- | :--- |
-| **Android App (APK)** | **v1.0.5** (`versionCode 105`) | 同签名 APK 覆盖升级完整保留既有 Ubuntu 与个人数据。 |
-| **桌面组件增量包** | **desktop-v1.0.30** | 在桌面更新中心显式一键更新，支持随时回滚上一版。 |
-| **口袋服务器套件** | **`openssh-server` · `wayvnc` · `tailscale`** | 新版镜像默认预装，在 guest 中用 `omarchy-pocket-server` 启动。 |
+| **一体 App** | [v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)（`versionCode 105`） | 使用同签名 APK 覆盖升级。卸载会移除应用私有数据。 |
+| **初装 Ubuntu 镜像** | [镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | 首次安装时在 App 内确认镜像 ID。刷新目录不会更新已有桌面。 |
+| **桌面组件** | [desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) | 在 Ubuntu 内检查已装版本，按需从桌面更新中心升级。 |
+| **口袋服务器** | `openssh-server`、`wayvnc`、`tailscale` | [在线镜像的包清单](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv)列出这三个工具。使用前请[检查启动器并配置认证](docs/always-on-home-server.md#简体中文)。 |
 | **Chromium / Playwright** | **128.0.6613.18** | 固定兼容基线；日常网页与视频默认预装 Mozilla Firefox DEB + `ffmpeg`。 |
 | **Hermes Desktop** | **2026.9.7-7** | 审核定版上游 ARM64 包，自动配套引导、PTY 与 venv 自愈。 |
 | **Ubuntu 系统底座** | **24.04 LTS ARM64** | 直接在容器内通过标准 `apt` 维护系统软件包。 |
@@ -208,7 +191,7 @@ cd omarchy-android
 | 共享桌面脚本、Dock、应用网格、主题与 AI 启动器 | [`core/`](core/) |
 | Android App、安装器、呼吸启动页、优雅关机与悬浮控制 | [`apps/android/`](apps/android/) |
 | Root chroot 与外部 Termux PRoot 运行时 | [`runtime/`](runtime/) |
-| 常驻口袋服务器全指南与启动器脚本 | [docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
+| 口袋服务器指南与启动器脚本 | [docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
 | 维护手册、开发指南与贡献规范 | [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 **许可证与致谢：** Android 应用基于 Caten Hu 的 **[Tiny Container](https://github.com/Cateners/tiny_container)**，沿用 **GPL-3.0-or-later**（[COPYING](apps/android/COPYING)）。共享桌面核心、Termux 运行时、Deck 与本仓原创文档沿用根目录 **[MIT 许可证](LICENSE)**。第三方组件保留各自许可证（[LICENSES.md](LICENSES.md)）。
