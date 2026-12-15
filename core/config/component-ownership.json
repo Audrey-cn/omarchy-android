@@ -197,6 +197,7 @@
     "core/ai-suite/chatgpt-launch",
     "core/ai-suite/claude-desktop-launch",
     "core/ai-suite/hermes-desktop-launch",
+    "core/bin/alacritty",
     "core/bin/launch-waybar",
     "core/bin/omarchy-app-grid",
     "core/bin/omarchy-audio-bridge.py",

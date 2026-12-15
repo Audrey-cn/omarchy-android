@@ -1,0 +1,11 @@
+#!/bin/sh
+# On some arm64 Android guests llvmpipe faults with SIGILL on the first frame.
+# v1.0.5 starts PRoot without a runtime marker. Keep explicit driver choices.
+case "${OMARCHY_RUNTIME_KIND:-proot}" in
+    proot|proot-app)
+        if [ -z "${GALLIUM_DRIVER:-}" ] && [ -z "${MESA_LOADER_DRIVER_OVERRIDE:-}" ]; then
+            export GALLIUM_DRIVER=softpipe
+        fi
+        ;;
+esac
+exec /usr/bin/alacritty "$@"
