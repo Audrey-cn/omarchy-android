@@ -40,7 +40,9 @@
 
 在联网设备上下载**所选 ID 对应的** `rootfs.tar.zst`，复制到手机。安装页选择同一 ID，展开「离线导入与镜像源」，点「从本地 .tar.zst 镜像导入」。App 按目录条目核对文件大小和 SHA-256。即使文件同名，不同版本的压缩包和个人环境备份也不能混用。
 
-离线时，手机上必须已有匹配的缓存或[随包目录](../apps/android/app/src/main/assets/initial-images.json)。随包回退条目是 [`desktop-ubuntu24-e55030353df6`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-e55030353df6)。若只看到该条目，先联网刷新到需要的版本，或获取回退条目对应的文件。已有桌面请按下表更新，重新导入属于重装。
+离线时，手机上必须已有匹配的缓存或[随包目录](../apps/android/app/src/main/assets/initial-images.json)。正式版 v1.0.5 的随包回退条目是 [`desktop-ubuntu24-e55030353df6`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-e55030353df6)。若只看到该条目，先联网刷新到需要的版本，或获取回退条目对应的文件。已有桌面请按下表更新，重新导入属于重装。
+
+**开发分支的变化**　[修复记录](reports/first-boot-repairs.md)对应的 APK 目录已收录 `6c8d51b24f4c` 和 `e55030353df6`。目录只含元数据，离线时仍需自备匹配的镜像。需要保留进度时请点「暂停下载」。续传要求来源、资源标识和服务器返回的校验标记匹配，换源可能从头下载。导入失败后可重选文件，或返回在线下载。
 
 ## App、Ubuntu 与镜像各自如何更新
 
@@ -95,5 +97,6 @@
 
 - For this image, budget 5.38 GB in total if you keep the original archive on internal storage. After copying it to the phone, allow another 4.44 GB for the import cache, unpacked desktop and installation margin.
 - Download `rootfs.tar.zst` for the **exact ID** shown in the cached or bundled catalog. Choose **Offline import and mirrors → Import a local .tar.zst image**. File size and SHA-256 must match. If only [`desktop-ubuntu24-e55030353df6`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-e55030353df6) appears, use that image or refresh online before importing a newer one. The separate [root chroot installer](../runtime/chroot/install-clean.sh) also pins `e55030353df6` and uses external Termux:X11. See the [chroot guide](root-chroot.md).
+- The [development build](reports/first-boot-repairs.md) bundles metadata for both `6c8d51b24f4c` and `e55030353df6`. The published v1.0.5 APK bundles only the latter. Offline installation still needs the matching archive. Use **Pause download** to keep progress. Resuming requires a matching source, resource and entity tag. Switching sources can restart the transfer. After a failed import, pick the file again or return to the online download.
 - For an existing desktop, install a compatible APK with the same signature in place. Uninstalling or clearing app data deletes the private guest. Use APT for Ubuntu packages and the desktop updater for [desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) and managed runtimes. New images are for fresh installs.
 - The v1.0.5 release documents an upgrade from v1.0.4 and a keyboard workspace test with desktop 1.0.30 on a rootless Redmi K90 Pro Max running Android 17. The [earlier K20 installer tests](#历史验收) cover older builds. See the [Redmi Note 12 Turbo report](reports/device-evidence.md) for the separate first-install attempt with the release APK and image `6c8d51b24f4c`.

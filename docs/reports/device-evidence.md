@@ -2,6 +2,8 @@
 
 [Quick start](../../README.md) · [首次安装](../initial-install.md) · [Image audit / 镜像核对](initial-desktop-20261215.md)
 
+**[Follow-up tests / 后续修复复测](first-boot-repairs.md)** · The isolated development build was tested separately. The v1.0.5 observations below still apply to the original installation. / 修复验证使用独立验收环境。下方保留 v1.0.5 的原始安装结果。
+
 ## Redmi Note 12 Turbo · 2026-12-15
 
 **Android 15 / API 35 · HyperOS 3 · ARM64 · 1080 × 2400 · [v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) (105)**
