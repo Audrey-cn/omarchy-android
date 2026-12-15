@@ -2,6 +2,8 @@
 
 **2026-12-15 · Android 15 · ARM64 · PRoot · development builds / 开发构建**
 
+[Next test / 下一轮实测](two-device-20261215.md) · Full download via USB relay and Android 17 import / USB 代理完整下载与 Android 17 本地导入
+
 The [release run](device-evidence.md) used v1.0.5. These follow-up tests used a separate Android application ID and an empty private guest on the same phone. No new APK, component or installation image was released. Updating the APK alone leaves an installed guest unchanged.
 
 [正式版首测](device-evidence.md)使用 v1.0.5。复测在同一台手机上使用独立包名和空白环境。下文的 1.0.31 是测试组件。正式版 APK、已发布镜像和已装桌面均未替换。

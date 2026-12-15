@@ -99,6 +99,8 @@ Close the viewer and disconnect SSH. Press **Ctrl+C** in the tunnel terminal, th
 
 ### Lock-screen test
 
+[Redmi field notes](reports/two-device-20261215.md#usb-ssh) cover one plugged-in phone with a local SSH server over USB. Test the network and services you plan to use separately.
+
 1. Record the device, Android/ROM, host, APK or commit, image and component versions, network, charger and battery settings. With the screen on, open a fresh SSH connection and run `id -un`. If testing VNC, verify both login and visible keyboard input. Disconnect the viewer, tunnel and SSH, leaving the launcher running.
 2. Lock the phone, check that its screen stays off and wait **10 minutes** on the same network and power source. Without waking the phone, reconnect from the second device and repeat the checks with a new tunnel if needed.
 3. [Report the results](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml) separately for SSH, VNC authentication and interactive desktop. Mark untested items, the actual interval, any failed step and whether waking the phone was necessary. Remove addresses, credentials and login links. A 10-minute pass covers only that interval.
@@ -199,6 +201,8 @@ Clash 或 FlClash 的 VPN 模式可能接管局域网流量或回包，导致局
 关闭 VNC 客户端、断开 SSH，在运行隧道的终端按 **Ctrl+C**，再到手机前台启动器按 **Ctrl+C**。若先前放在后台运行，用 `jobs` 确认任务号，再用 `fg %N` 将对应任务调回前台。[启动器](../core/bin/omarchy-pocket-server)只停止本次启动的进程，若取得了 Termux 唤醒锁则一并释放。原有 SSH 监听器和 Android VPN 可能仍在运行。重启后手动打开原环境，按需重连 VPN，重跑原启动命令，再建隧道。
 
 ### 锁屏重连测试
+
+[Redmi 锁屏记录](reports/two-device-20261215.md#usb-ssh)使用一台接电手机和经 USB 连接的本机 SSH。实际使用的网络和服务仍需单独验证。
 
 1. 记录机型、Android/ROM、宿主、APK 或提交、镜像与桌面组件版本、网络、电源和电池设置。亮屏时新建 SSH 连接，运行 `id -un`。若测 VNC，确认能登录、看到画面并输入文字。关闭客户端、隧道和 SSH，保留手机启动器运行。
 2. 锁屏并确认熄屏，保持网络和供电不变，等待 **10 分钟**。不要先唤醒手机，直接从另一台设备重新连接，按需新建隧道并重复上述检查。

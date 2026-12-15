@@ -1,0 +1,308 @@
+{
+  "date": "2026-12-15",
+  "time_zone": "Asia/Shanghai",
+  "apk": {
+    "scope": "isolated acceptance test only",
+    "sha256": "0bdd1694fa723ab318d6d9412f74071b58918c360282e55a7e35375f878218aa",
+    "actions_run": 49540676861,
+    "source": "135cde44b21b22f7a5c320cb1a3b5757c8908783",
+    "elf_16k_aligned": 27,
+    "elf_count": 31
+  },
+  "image": {
+    "id": "desktop-ubuntu24-6c8d51b24f4c",
+    "source": "6c8d51b24f4c657328692d0fad7cb21090bf23a3",
+    "bytes": 933708481,
+    "sha256": "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c"
+  },
+  "component": "21346e71eac1f3624024b26f68ad57b46efc82f52ca07eae7f4e0cb9608dd92a",
+  "component_actions_run": 49542789773,
+  "devices": [
+    {
+      "model": "23049RAD8C",
+      "android": 15,
+      "api": 35,
+      "getconf_page_size": 4096,
+      "method": "github_https_via_usb",
+      "installer_phase": "COMPLETE",
+      "installed_marker_hash_matches": true,
+      "guest": "Ubuntu 24.04 LTS",
+      "upgraded_guest_package": "1.0.31",
+      "observed_processes_after_update": [
+        "sway",
+        "swaybg",
+        "waybar",
+        "alacritty"
+      ],
+      "terminal_commands": [
+        "cat /etc/os-release",
+        "omarchy-component-update status --json",
+        "command -v omarchy-pocket-server"
+      ],
+      "first_route_paused_at": 2924495,
+      "restart_ui_bytes": 0,
+      "online_digest": "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c",
+      "download_csv": "redmi-online-20261215.csv",
+      "download_csv_sha256": "1dfe1414c698e65206390ea892cbc5a8e4d8a1b42aa34ce3bb085af075f87afb",
+      "transfer_finished_by": "2026-12-15T21:07:47",
+      "installed_by": "2026-12-15T21:08:12",
+      "direct_network_completed_without_proxy": false,
+      "signal_9_observed_before_lock_test": true,
+      "signal_9_cause": "unknown",
+      "initial_desktop_version": "1.0.0",
+      "acceptance_package_removed": true,
+      "release_version_code_retained": 105,
+      "ssh": {
+        "scope": "temporary guest sshd on loopback, pinned host key, fresh SSH over USB, forced id -un",
+        "prior_event": "Sway IPC unavailable and Signal 9 screen before first connection. Restarted the acceptance app.",
+        "interval_between_results_seconds": 724,
+        "results": [
+          {
+            "ts": "2026-12-15T21:11:44",
+            "power_before": "Awake",
+            "locked_before": false,
+            "power_after": "Awake",
+            "locked_after": false,
+            "success": true,
+            "client_exit": 0,
+            "seconds": 0.48,
+            "battery": {
+              "ac_powered": true,
+              "usb_powered": false,
+              "level_percent": 100,
+              "status_code": 5
+            }
+          },
+          {
+            "ts": "2026-12-15T21:23:48",
+            "power_before": "Awake",
+            "locked_before": false,
+            "power_after": "Awake",
+            "locked_after": false,
+            "success": true,
+            "client_exit": 0,
+            "seconds": 0.4,
+            "battery": {
+              "ac_powered": true,
+              "usb_powered": false,
+              "level_percent": 100,
+              "status_code": 5
+            }
+          }
+        ],
+        "lock_screen_10_minutes": "not tested on 135cde4, see subsequent_build.usb_ssh_test for 9737714",
+        "temporary_listener_credentials_and_forward_removed": true
+      },
+      "proxy_removed": true,
+      "checkpoint_reused_across_routes": false
+    },
+    {
+      "model": "25102RKBEC",
+      "android": 17,
+      "api": 37,
+      "getconf_page_size": 4096,
+      "method": "local_import",
+      "installer_phase": "COMPLETE",
+      "installed_marker_hash_matches": true,
+      "guest": "Ubuntu 24.04 LTS",
+      "upgraded_guest_package": "1.0.31",
+      "observed_processes_after_update": [
+        "sway",
+        "swaybg",
+        "waybar",
+        "alacritty"
+      ],
+      "terminal_commands": [
+        "cat /etc/os-release",
+        "omarchy-component-update status --json",
+        "command -v omarchy-pocket-server"
+      ],
+      "page_size_warning_observed": true,
+      "terminal_init_samples": [
+        {
+          "driver": "llvmpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.141272657
+        },
+        {
+          "driver": "softpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.146847188
+        },
+        {
+          "driver": "softpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.151430989
+        },
+        {
+          "driver": "llvmpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.129797916
+        },
+        {
+          "driver": "llvmpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.127943385
+        },
+        {
+          "driver": "softpipe",
+          "exit_code": 0,
+          "reported_init_seconds": 0.1526825
+        }
+      ],
+      "probe": "GALLIUM_DRIVER=<driver> timeout 9 /usr/bin/alacritty -vv -e /bin/sh -c \"sleep .7\"",
+      "initial_desktop_version": "1.0.0",
+      "installed_by": "2026-12-15T21:05:10",
+      "acceptance_package_removed": true,
+      "release_version_code_retained": 105,
+      "temporary_archive_removed": true,
+      "startup_metric": "Alacritty Initialisation complete, time since process start as logged",
+      "median_init_seconds": {
+        "llvmpipe": 0.129797916,
+        "softpipe": 0.151430989
+      }
+    }
+  ],
+  "component_source": "a1aa28916106d58a0dee5e50c197822dbbeaae1d",
+  "component_version": "1.0.31",
+  "component_installation": "local candidate via guest updater, after initial installation of 1.0.0",
+  "subsequent_build": {
+    "source": "97377147f2e18e2e8b4fd8c43ddf9a29b116eacf",
+    "proot_build_run": 49548522270,
+    "android_build_run": 49549275771,
+    "integration_run": 49549292074,
+    "change": "clarified pause without a reusable checkpoint and rebuilt matched Omarchy PRoot files",
+    "apks": [
+      {
+        "name": "acceptance",
+        "sha256": "bb0cac4b2f21c78aba536e2c7f2c362aa543f080432de0b3607afd7ee27a2655",
+        "artifact_id": 16883324457,
+        "library_count": 31,
+        "aligned": 30,
+        "strict_status": "one unaligned legacy Tiny ARM32 loader",
+        "zipalign": true,
+        "matched_proot_set": true,
+        "device_runs": [
+          "23049RAD8C"
+        ]
+      },
+      {
+        "name": "release",
+        "sha256": "a812775c1b7292785dd7ffdd452a8c7746847e49c6ab5dfac9cfad7b71271777",
+        "artifact_id": 16884416129,
+        "library_count": 31,
+        "aligned": 30,
+        "strict_status": "one unaligned legacy Tiny ARM32 loader",
+        "zipalign": true,
+        "matched_proot_set": true,
+        "device_runs": []
+      }
+    ],
+    "apksigner_verified": true,
+    "strict_alignment_16k_pass": false,
+    "legacy_tiny_arm32_loader": {
+      "filename": "libproot-loader32-aarch64-5.1.107-68.so",
+      "sha256": "25f6bd90bc5a3d3088026289a0d3eaf3e502bd2b00e5cb74fadd9791132efa34",
+      "alignment_bytes": 4096
+    },
+    "usb_ssh_test": {
+      "model": "23049RAD8C",
+      "android": 15,
+      "getconf_page_size": 4096,
+      "apk_sha256": "bb0cac4b2f21c78aba536e2c7f2c362aa543f080432de0b3607afd7ee27a2655",
+      "archive_source": "local_import",
+      "image_marker_matched": true,
+      "install_observed_by": "2026-12-15T21:31:04",
+      "component_version": "1.0.31",
+      "observed_initial": [
+        "proot",
+        "sway",
+        "waybar"
+      ],
+      "observed_after_component_update_and_restart": [
+        "proot",
+        "sway",
+        "swaybg",
+        "waybar"
+      ],
+      "protocol": "Guest sshd restricted to loopback and id -un, test-only Ed25519 identity and pinned host key, fresh adb forward and SSH client for each check. No live forwarding, SSH sessions or phone polls during the timed interval.",
+      "sleep_confirmed_at": "2026-12-15T21:35:02",
+      "wait_monotonic_seconds": 602.0,
+      "phone_time_since_sleep_before_connection_ms": 623344,
+      "timing_note": "After the initial 602 s wait, a cross-process timer check failed before any port forward or SSH attempt. Rechecked wall time, elapsed time from the timer process, unchanged last wake and sleep stamps, and the phone-reported sleep interval before connecting.",
+      "last_wake_and_sleep_timestamps_unchanged": true,
+      "results": [
+        {
+          "phase": "before",
+          "ts": "2026-12-15T21:34:19",
+          "power_before": "Awake",
+          "locked_before": false,
+          "power_after": "Awake",
+          "locked_after": false,
+          "success": true,
+          "client_exit": 0,
+          "seconds": 0.48,
+          "battery": {
+            "ac_powered": true,
+            "usb_powered": false,
+            "level_percent": 100,
+            "status_code": 5
+          }
+        },
+        {
+          "phase": "locked",
+          "ts": "2026-12-15T21:45:23",
+          "power_before": "Asleep",
+          "locked_before": true,
+          "power_after": "Asleep",
+          "locked_after": true,
+          "success": true,
+          "client_exit": 0,
+          "seconds": 0.39,
+          "battery": {
+            "ac_powered": true,
+            "usb_powered": false,
+            "level_percent": 100,
+            "status_code": 5
+          }
+        },
+        {
+          "phase": "after",
+          "ts": "2026-12-15T21:46:35",
+          "power_before": "Awake",
+          "locked_before": false,
+          "power_after": "Awake",
+          "locked_after": false,
+          "success": true,
+          "client_exit": 0,
+          "seconds": 0.27,
+          "battery": {
+            "ac_powered": true,
+            "usb_powered": false,
+            "level_percent": 100,
+            "status_code": 5
+          }
+        }
+      ],
+      "test_package_and_archive_removed": true,
+      "test_keys_and_listener_and_forward_removed": true,
+      "release_version_code_retained": 105
+    }
+  },
+  "not_tested": [
+    "full direct download without relay",
+    "full accelerated download",
+    "sustained or child graphics performance",
+    "Pocket Server launcher connectivity",
+    "VNC, LAN and VPN access",
+    "wall power",
+    "overnight uptime",
+    "runtime on 16 KiB pages",
+    "page-size warning after rebuild",
+    "fresh image with fixes preinstalled",
+    "network SSH while locked",
+    "subsequent APK on Android 17",
+    "new pause label on device",
+    "release variant of 9737714 on device"
+  ]
+}

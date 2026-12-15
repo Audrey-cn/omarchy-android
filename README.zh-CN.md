@@ -74,6 +74,8 @@
 
 ### 锁屏后还能重新连接吗？
 
+**[Redmi 的一次 USB 实测](docs/reports/two-device-20261215.md#usb-ssh)** 中，Android 15 手机保持接电，熄屏 623 秒后仍能新建 SSH 连接。验收包的测试服务只监听本机，未覆盖 Wi-Fi、VPN 或 VNC。
+
 首次连通后可以做一次[锁屏重连测试](docs/always-on-home-server.md#锁屏重连测试)。保持网络和充电状态不变，分别复测锁屏前已连通的服务。
 
 ```mermaid
@@ -151,6 +153,7 @@ flowchart TD
 
 | 设备 | 测试条件 | 观察结果 |
 | --- | --- | --- |
+| **Redmi Note 12 Turbo 和 25102RKBEC** | Android 15 和 17 · 独立验收包 · 桌面手动升级到 1.0.31 | [双机实测与下载记录](docs/reports/two-device-20261215.md)。前者经 USB 代理从 GitHub 完整下载，后者本地导入。升级后两台都有壁纸，均能在 Sway 里执行终端命令。Android 17 出现页面大小兼容性提示。 |
 | **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · v1.0.5 正式 APK | 镜像 `6c8d51b24f4c` [离线导入后进入 Sway](docs/reports/device-evidence.md)，应用搜索可用。背景为黑色，未能打开可用的 Alacritty 终端。应用内下载未完成。 |
 | **Redmi K90 Pro Max** | Android 17 · 免 Root · [v1.0.4 → v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) 与桌面组件 1.0.30 | 覆盖升级，测试悬浮键盘移动窗口、切换工作区和 Waybar 同步。早期的跨网连接记录独立列在上文。 |
 | **Redmi K20 Pro** | [旧镜像首次安装](docs/reports/online-installer-k20-20261123.md)及[组件维护](docs/reports/update-maintenance-k20-20261124.md#L39-L43) | 早期验收包完成离线导入，完整续传通过临时代理完成。测试版 62 → 72 升级后，13 个受检文件的哈希全部一致。Root chroot 另行测试。 |

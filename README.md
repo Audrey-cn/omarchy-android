@@ -74,6 +74,8 @@ The checks above show settings without starting services. [Configure access firs
 
 ### Can you reconnect after locking the phone?
 
+**[One USB test on Android 15](docs/reports/two-device-20261215.md#usb-ssh)** succeeded with the Redmi plugged in and asleep for 623 seconds. This isolated build used a loopback SSH server. Wi-Fi, VPN and VNC were outside the test.
+
 Try the [lock-screen test](docs/always-on-home-server.md#lock-screen-test) after the first successful connection. Keep the network and charger state unchanged. Try each connection you used before locking.
 
 ```mermaid
@@ -151,6 +153,7 @@ flowchart TD
 
 | Device | Test conditions | Observations |
 | --- | --- | --- |
+| **Redmi Note 12 Turbo & 25102RKBEC** | Android 15 & 17 · isolated development APK · desktop updated to 1.0.31 | [Two-device test and download log](docs/reports/two-device-20261215.md). GitHub via USB on Android 15, local import on 17. Both ran Sway, wallpaper and terminal commands after the update. Android 17 showed a page-size warning. |
 | **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · release APK v1.0.5 | [Offline import and first launch](docs/reports/device-evidence.md) with `6c8d51b24f4c` reached Sway. App search worked. Black background, no usable Alacritty window. In-app download incomplete. |
 | **Redmi K90 Pro Max** | Android 17 · rootless · [v1.0.4 → v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) with desktop component 1.0.30 | In-place upgrade, moving windows and switching workspaces from the floating keyboard, and Waybar updates. The earlier SSH test is separate. |
 | **Redmi K20 Pro** | [Earlier installation](docs/reports/online-installer-k20-20261123.md) and [component maintenance](docs/reports/update-maintenance-k20-20261124.md#L39-L43) | An isolated acceptance app completed offline import and a full resume via a temporary proxy. All 13 file hashes matched after upgrading test builds 62 → 72. Root chroot was tested separately. |
