@@ -57,27 +57,46 @@ class UbuntuMirrorTests(unittest.TestCase):
 
 
 class GuestMenuTests(unittest.TestCase):
-    def test_sshd_start_prepares_directory_and_keys_before_daemon(self):
-        for route in ("setup.security.sshd", "setup.security.ssh.sshd"):
-            for keys_exist in (False, True):
-                with self.subTest(route=route, keys_exist=keys_exist):
-                    commands = self.menu_commands(route)
-                    shell = """
+    def run_sshd_start(self, route, *, keys_exist, running=False):
+        # A CI runner can have its own sshd. Model only the guest's listener.
+        commands = self.menu_commands(route)
+        self.assertIn("/run/sshd.pid", commands)
+        self.assertIn("/usr/sbin/sshd", commands)
+        shell = """
+ps() { [[ $* == '-p 12345 -o comm=' ]] && echo sshd; }
 mkdir() { printf 'mkdir %s\\n' "$*"; }
 ls() { return "$KEY_STATUS"; }
 ssh-keygen() { printf 'ssh-keygen %s\\n' "$*"; }
 sshd_stub() { echo 'sshd'; }
 """
-                    result = subprocess.run(
-                        ["bash", "-c", shell + commands.replace("/usr/sbin/sshd", "sshd_stub")],
-                        env=dict(os.environ, KEY_STATUS="0" if keys_exist else "1"),
-                        capture_output=True, text=True, check=True,
-                    )
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "sshd.pid"
+            if running:
+                pidfile.write_text("12345\n")
+            commands = commands.replace("/run/sshd.pid", shlex.quote(str(pidfile)))
+            commands = commands.replace("/usr/sbin/sshd", "sshd_stub")
+            result = subprocess.run(
+                ["bash", "-c", shell + commands],
+                env=dict(os.environ, KEY_STATUS="0" if keys_exist else "1"),
+                capture_output=True, text=True, check=True,
+            )
+        return result.stdout.splitlines()
+
+    def test_sshd_start_prepares_directory_and_keys_before_daemon(self):
+        for route in ("setup.security.sshd", "setup.security.ssh.sshd"):
+            for keys_exist in (False, True):
+                with self.subTest(route=route, keys_exist=keys_exist):
+                    output = self.run_sshd_start(route, keys_exist=keys_exist)
                     expected = ["mkdir -p /run/sshd"]
                     if not keys_exist:
                         expected.append("ssh-keygen -A")
-                    self.assertEqual(result.stdout.splitlines()[:len(expected) + 1], expected + ["sshd"])
-                    self.assertIn("SSHD", result.stdout)
+                    self.assertEqual(output, expected + ["sshd", "✓ SSHD 正在监听"])
+
+    def test_sshd_start_keeps_existing_listener(self):
+        for route in ("setup.security.sshd", "setup.security.ssh.sshd"):
+            with self.subTest(route=route):
+                output = self.run_sshd_start(route, keys_exist=True, running=True)
+                self.assertEqual(output, ["✓ SSHD 正在监听"])
 
     def test_stop_logins_signals_only_the_listener(self):
         commands = self.menu_commands("setup.security.ssh.stop-logins")
