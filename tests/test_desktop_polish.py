@@ -9,11 +9,13 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+import zlib
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +43,8 @@ class ThemeStateTests(unittest.TestCase):
         self.panel = load("polish_panel", "core/bin/omarchy-panel")
         self.grid = load("polish_grid", "core/bin/omarchy-app-grid")
         self.state = self.root / "root/.local/state/omarchy/current"
+        self.engine.STATE_DIR = str(self.state)
+        self.engine.THEME_DIR = str(self.state / "theme")
         self.themes = self.root / "root/.local/share/omarchy/themes"
         self.themes.mkdir(parents=True)
         for name, background in [("tokyo-night", "#111122"), ("custom", "#123456")]:
@@ -61,6 +65,12 @@ class ThemeStateTests(unittest.TestCase):
                 return str(self.root / value.lstrip("/"))
             return value
 
+        def run(args, **kwargs):
+            self.calls.append(args)
+            if args[0] in ("convert", "dwebp"):
+                Path(args[-1]).write_bytes(b"converted wallpaper")
+            return SimpleNamespace(returncode=0)
+
         self.mapped = mapped
         context = ExitStack()
         self.addCleanup(context.close)
@@ -70,11 +80,11 @@ class ThemeStateTests(unittest.TestCase):
         context.enter_context(patch.object(os, "makedirs", side_effect=lambda p, *a, **k: real_makedirs(mapped(p), *a, **k)))
         context.enter_context(patch.object(self.engine.glob, "glob", side_effect=lambda p: real_glob(mapped(p))))
         context.enter_context(patch.object(self.engine.subprocess, "check_output", return_value="Screen 0: current 1080 x 2400, maximum 8192 x 8192"))
-        context.enter_context(patch.object(self.engine.subprocess, "run", side_effect=lambda args, **kw: self.calls.append(args) or SimpleNamespace(returncode=0)))
+        context.enter_context(patch.object(self.engine.subprocess, "run", side_effect=run))
         context.enter_context(patch.object(self.engine.subprocess, "Popen"))
         context.enter_context(patch.object(self.engine, "wl_env", return_value={"SWAYSOCK": "fixture"}))
         context.enter_context(patch.dict(sys.modules, {"omarchy_session": SimpleNamespace(
-            stop_session_processes=lambda *_: None, select_sway_socket=lambda _: "fixture")}))
+            matching_processes=lambda *_: [], stop_session_processes=lambda *_: None, select_sway_socket=lambda _: "fixture")}))
         (self.root / "tmp").mkdir()
 
     def seed_saved(self, name="custom", background=None):
@@ -103,6 +113,98 @@ class ThemeStateTests(unittest.TestCase):
         self.seed_saved(background=self.root / "missing.jpg")
         self.assertTrue(self.engine.restore_theme())
         self.assertEqual((self.state / "background.path").read_text(), str(self.themes / "custom/backgrounds/first.jpg"))
+
+    def remove_wallpapers(self, theme):
+        directory = self.themes / theme
+        shutil.rmtree(directory / "backgrounds")
+        (directory / "preview.png").write_bytes(b"desktop screenshot")
+
+    def test_first_boot_with_only_a_preview_generates_a_palette_wallpaper(self):
+        # The published 1.0.0 guest includes colors.toml and preview.png only.
+        self.remove_wallpapers("tokyo-night")
+        self.assertTrue(self.engine.restore_theme())
+        target = self.state / "background.png"
+        self.assertTrue(target.is_file())
+        png = target.read_bytes()
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn(bytes.fromhex("111122aa4488"), png)
+        width = int.from_bytes(png[16:20], "big")
+        height = int.from_bytes(png[20:24], "big")
+        pixels = zlib.decompress(png.split(b"IDAT", 1)[1])
+        self.assertEqual(len(pixels), (width + 1) * height)
+        self.assertEqual(set(pixels), {0, 1}, "Both the background and the mark must be visible")
+        self.assertFalse((self.state / "background.path").exists())
+        self.assertIn(["swaybg", "-i", str(target), "-m", "fill"],
+                      [c.args[0] for c in self.engine.subprocess.Popen.call_args_list])
+        self.assertFalse(any(c[0] in ("convert", "dwebp") for c in self.calls))
+        self.remove_wallpapers("custom")
+        self.assertTrue(self.engine.apply_theme("custom"))
+        self.assertIn(bytes.fromhex("123456aa4488"), target.read_bytes())
+
+    def test_ensure_bg_repairs_missing_or_empty_wallpaper_without_rewriting_config(self):
+        self.remove_wallpapers("custom")
+        self.seed_saved()
+        config = self.root / "root/.config/sway/config"
+        config.parent.mkdir(parents=True)
+        config.write_text("user configuration")
+        target = self.state / "background.png"
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                if empty:
+                    target.write_bytes(b"")
+                self.assertTrue(self.engine.ensure_bg())
+                self.assertEqual(config.read_text(), "user configuration")
+                self.assertFalse((self.state / "theme").exists())
+                self.assertNotIn(["swaymsg", "reload"], self.calls)
+                self.assertIn(bytes.fromhex("123456aa4488"), target.read_bytes())
+
+    def test_restore_preserves_cached_user_wallpaper_when_source_is_offline(self):
+        self.remove_wallpapers("custom")
+        source = self.root / "offline.webp"
+        self.seed_saved(background=source)
+        target = self.state / "background.png"
+        target.write_bytes(b"cached user wallpaper")
+        meta = self.state / "background.meta"
+        meta.write_text(f"{source}:123:456")
+        self.assertTrue(self.engine.restore_theme())
+        self.assertEqual(target.read_bytes(), b"cached user wallpaper")
+        self.assertEqual((self.state / "background.path").read_text(), str(source))
+        self.assertEqual(meta.read_text(), f"{source}:123:456")
+
+    def test_failed_conversion_never_replaces_a_working_wallpaper_or_selection(self):
+        old = self.themes / "custom/backgrounds/selected.jpg"
+        self.seed_saved(background=old)
+        target = self.state / "background.png"
+        target.write_bytes(b"working wallpaper")
+        meta = self.state / "background.meta"
+        meta.write_text(f"{old}:123:456")
+
+        def failed_conversion(args, **kwargs):
+            if args[0] == "convert":
+                Path(args[-1]).write_bytes(b"partial")
+                return SimpleNamespace(returncode=1)
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(self.engine.subprocess, "run", side_effect=failed_conversion):
+            self.assertTrue(self.engine.apply_theme("custom"))
+        self.assertEqual(target.read_bytes(), b"working wallpaper")
+        self.assertEqual((self.state / "background.path").read_text(), str(old))
+        self.assertEqual(meta.read_text(), f"{old}:123:456")
+
+    def test_personal_wallpaper_replaces_generated_background_and_reuses_cache(self):
+        self.remove_wallpapers("custom")
+        self.seed_saved()
+        self.assertTrue(self.engine.restore_theme())
+        image = self.root / "root/.config/omarchy/backgrounds/custom/own.webp"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"user source")
+        self.assertTrue(self.engine.restore_theme())
+        self.assertTrue(any(c[:2] == ["dwebp", str(image)] for c in self.calls))
+        self.calls.clear()
+        self.assertEqual((self.state / "background.path").read_text(), str(image))
+        self.assertEqual((self.state / "background.png").read_bytes(), b"converted wallpaper")
+        self.assertTrue(self.engine.restore_theme())
+        self.assertFalse(any(c[0] in ("convert", "dwebp") for c in self.calls))
 
     def test_switch_modifier_regenerates_complete_binding_set_and_reloads(self):
         self.seed_saved()

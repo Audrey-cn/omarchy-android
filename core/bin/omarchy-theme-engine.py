@@ -3,15 +3,19 @@
 Official Omarchy Wayland Theme Engine & Switcher for Redmi K20 Pro
 Runs natively on Wayland (Sway 1.12 / wlroots 0.20.2 + Official Waybar + Wofi/Fuzzel + Swaybg + Mako)
 Reads official themes from /root/.local/share/omarchy/themes/<theme>/colors.toml
-and backgrounds/*, converts WebP/JPG wallpaper, updates Waybar, Wofi, Fuzzel, Mako,
+and optional backgrounds/*, renders a default wallpaper, updates Waybar, Wofi, Fuzzel, Mako,
 Alacritty, and Sway, and hot-reloads the live Wayland desktop!
 """
 import os
+from pathlib import Path
 import sys
 import glob
 import json
 import re
+import struct
 import subprocess
+import tempfile
+import zlib
 
 OMARCHY_PATH = "/root/.local/share/omarchy"
 STATE_DIR = "/root/.local/state/omarchy/current"
@@ -67,20 +71,126 @@ def list_themes():
     themes = sorted(os.listdir(f"{OMARCHY_PATH}/themes"))
     return [t for t in themes if os.path.isdir(f"{OMARCHY_PATH}/themes/{t}")]
 
+def read_state(name):
+    try:
+        with open(f"{STATE_DIR}/{name}", encoding="utf-8") as stream:
+            return stream.read().strip()
+    except OSError:
+        return ""
+
+def saved_selection():
+    theme_name = read_state("theme.name")
+    if not theme_name or not os.path.isdir(f"{OMARCHY_PATH}/themes/{theme_name}"):
+        theme_name = "tokyo-night"
+    return theme_name, read_state("background.path") or None
+
 def restore_theme():
     """Restore the user's selection; Tokyo Night is the first-boot default."""
-    theme_name = "tokyo-night"
-    bg_file = None
-    try:
-        with open(f"{STATE_DIR}/theme.name", encoding="utf-8") as stream:
-            saved = stream.read().strip()
-        if saved and os.path.isdir(f"{OMARCHY_PATH}/themes/{saved}"):
-            theme_name = saved
-        with open(f"{STATE_DIR}/background.path", encoding="utf-8") as stream:
-            bg_file = stream.read().strip() or None
-    except OSError:
-        pass
-    return apply_theme(theme_name, bg_file)
+    return apply_theme(*saved_selection())
+
+def wallpapers(theme_name):
+    directories = (f"/root/.config/omarchy/backgrounds/{theme_name}",
+                   f"{OMARCHY_PATH}/themes/{theme_name}/backgrounds")
+    return [path for directory in directories for path in sorted(glob.glob(f"{directory}/*"))
+            if Path(path).is_file() and path.lower().endswith((".webp", ".png", ".jpg", ".jpeg"))]
+
+def default_wallpaper(colors):
+    """Render the 15×15 Omarchy mark (upstream icon.png) without a display or downloads."""
+    mark = (
+        "###############",
+        "#......#......#",
+        "#.######...##.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "###.........#.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "#.#.........#.#",
+        "#.###########.#",
+        "#......#......#",
+        "########.######",
+    )
+    # An indexed PNG needs just two palette entries and one unfiltered byte per pixel.
+    width, height, scale = 1920, 1080, 12
+    side = len(mark) * scale
+    margin = bytes((width - side) // 2)
+    top = bytes((width + 1) * ((height - side) // 2))
+    rows = []
+    for line in mark:
+        pixels = b"".join((b"\x01" if cell == "#" else b"\x00") * scale for cell in line)
+        rows.append((b"\x00" + margin + pixels + margin) * scale)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0)
+    data = zlib.compress(top + b"".join(rows) + top)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"PLTE", colors)
+            + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+
+def has_wallpaper(path):
+    image = Path(path)
+    return image.is_file() and image.stat().st_size > 0
+
+def wallpaper_colors(palette):
+    def rgb(key, default):
+        value = palette.get(key, "")
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            value = default
+        return bytes.fromhex(value[1:])
+    return rgb("background", "#1a1b26") + rgb("accent", "#7aa2f7")
+
+def prepare_wallpaper(theme_name, bg_file, palette):
+    """Share the wallpaper cache between full theme restores and desktop updates."""
+    state = Path(STATE_DIR)
+    state.mkdir(parents=True, exist_ok=True)
+    out_png = state / "background.png"
+    cached = read_state("background.meta")
+    available = has_wallpaper(out_png)
+    keep_existing = available and not cached.startswith("generated:")
+    if bg_file and Path(bg_file).is_file():
+        chosen = bg_file
+    elif bg_file and keep_existing and (not cached or cached.startswith(f"{bg_file}:")):
+        # Keep an offline selection, but not an unrelated cache from a previous theme.
+        return str(out_png)
+    else:
+        chosen = next(iter(wallpapers(theme_name)), None)
+
+    if chosen:
+        try:
+            st = Path(chosen).stat()
+            signature = f"{chosen}:{st.st_mtime_ns}:{st.st_size}"
+            if available and cached == signature:
+                return str(out_png)
+            with tempfile.TemporaryDirectory(dir=state) as stage:
+                tmp_png = f"{stage}/background.png"
+                command = (["dwebp", chosen, "-o", tmp_png] if chosen.lower().endswith(".webp")
+                           else ["convert", chosen, tmp_png])
+                result = subprocess.run(command, check=False, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+                if result.returncode == 0 and has_wallpaper(tmp_png):
+                    Path(tmp_png).replace(out_png)
+                    (state / "background.meta").write_text(signature, encoding="utf-8")
+                    (state / "background.path").write_text(chosen, encoding="utf-8")
+                    return str(out_png)
+        except OSError as exc:
+            print(f"Wallpaper unavailable: {exc}", file=sys.stderr)
+    if keep_existing:
+        return str(out_png)
+
+    # Do not save the generated image as a user selection. New personal files win.
+    colors = wallpaper_colors(palette)
+    signature = f"generated:v1:{colors.hex()}"
+    if not available or cached != signature:
+        with tempfile.TemporaryDirectory(dir=state) as stage:
+            tmp_png = Path(stage) / "background.png"
+            tmp_png.write_bytes(default_wallpaper(colors))
+            tmp_png.replace(out_png)
+        (state / "background.meta").write_text(signature, encoding="utf-8")
+    return str(out_png)
 
 def render_keybindings(mode, exec_term, exec_apps, exec_menu, exec_keys):
     """Render each active modifier from one complete binding list."""
@@ -617,43 +727,8 @@ floating_modifier $mod normal
     with open("/tmp/omarchy-sway.conf", "w") as f:
         f.write(sway_cfg)
 
-    # 6. Convert & Apply Wallpaper using Native Wayland `swaybg`!
-    bgs = sorted(glob.glob(f"{tpath}/backgrounds/*"))
-    chosen_bg = bg_file if (bg_file and os.path.exists(bg_file)) else (bgs[0] if bgs else None)
-    out_png = f"{STATE_DIR}/background.png"
-    meta_file = f"{STATE_DIR}/background.meta"
-    if chosen_bg:
-        with open(f"{STATE_DIR}/background.path", "w") as f:
-            f.write(chosen_bg)
-        try:
-            st = os.stat(chosen_bg)
-            sig = f"{chosen_bg}:{st.st_mtime_ns}:{st.st_size}"
-        except OSError:
-            sig = ""
-        cached_sig = ""
-        if os.path.exists(meta_file):
-            try:
-                cached_sig = open(meta_file, encoding="utf-8").read().strip()
-            except OSError:
-                cached_sig = ""
-        if not (sig and cached_sig == sig and os.path.exists(out_png) and os.path.getsize(out_png) > 0):
-            tmp_png = f"{out_png}.tmp"
-            try:
-                if chosen_bg.lower().endswith(".webp"):
-                    subprocess.run(["dwebp", chosen_bg, "-o", tmp_png], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    subprocess.run(["convert", chosen_bg, tmp_png], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                if os.path.exists(tmp_png) and os.path.getsize(tmp_png) > 0:
-                    os.replace(tmp_png, out_png)
-                    if sig:
-                        with open(meta_file, "w", encoding="utf-8") as mf:
-                            mf.write(sig)
-            finally:
-                if os.path.exists(tmp_png):
-                    try:
-                        os.unlink(tmp_png)
-                    except OSError:
-                        pass
+    # 6. Wallpaper
+    out_png = prepare_wallpaper(theme_name, bg_file, palette)
 
     env = wl_env()
     # A full reload discards old bindings when changing modifier modes.
@@ -665,7 +740,7 @@ floating_modifier $mod normal
     import omarchy_session
     matcher = getattr(omarchy_session, "matching_processes", None)
     old_swaybg = set(matcher({"swaybg"}, env)) if matcher else set()
-    if os.path.exists(out_png):
+    if has_wallpaper(out_png):
         if not matcher:
             omarchy_session.stop_session_processes({"swaybg"}, env)
         new_proc = subprocess.Popen(
@@ -680,14 +755,13 @@ floating_modifier $mod normal
         if old_swaybg:
             import signal, time
             time.sleep(0.25)
-            for pid in old_swaybg:
-                if pid != new_proc.pid:
-                    try:
-                        os.kill(pid, signal.SIGTERM)
-                    except OSError:
-                        pass
-    elif old_swaybg or not matcher:
-        omarchy_session.stop_session_processes({"swaybg"}, env)
+            if new_proc.poll() is None:
+                for pid in old_swaybg:
+                    if pid != new_proc.pid:
+                        try:
+                            os.kill(pid, signal.SIGTERM)
+                        except OSError:
+                            pass
 
     # Restart Official Waybar & reload Mako on Wayland (detached from caller PTY)
     subprocess.run(["/usr/local/bin/omarchy_session.py", "mako", "reload"], env=env, check=False)
@@ -706,8 +780,10 @@ floating_modifier $mod normal
 def ensure_bg():
     """Lightweight self-heal: respawn detached swaybg if missing in the current Wayland session."""
     out_png = f"{STATE_DIR}/background.png"
-    if not os.path.exists(out_png):
-        return restore_theme()
+    if not has_wallpaper(out_png):
+        theme_name, bg_file = saved_selection()
+        palette = parse_toml(f"{OMARCHY_PATH}/themes/{theme_name}/colors.toml")
+        out_png = prepare_wallpaper(theme_name, bg_file, palette)
     env = wl_env()
     sys.dont_write_bytecode = True
     from omarchy_session import matching_processes
@@ -740,11 +816,8 @@ if __name__ == "__main__":
     elif cmd == "ensure-bg":
         sys.exit(0 if ensure_bg() else 1)
     elif cmd == "next-bg":
-        tname = "tokyo-night"
-        if os.path.exists(f"{STATE_DIR}/theme.name"):
-            tname = open(f"{STATE_DIR}/theme.name").read().strip()
-        bgs = sorted(glob.glob(f"{OMARCHY_PATH}/themes/{tname}/backgrounds/*"))
+        tname, cur = saved_selection()
+        bgs = wallpapers(tname)
         if bgs:
-            cur = open(f"{STATE_DIR}/background.path").read().strip() if os.path.exists(f"{STATE_DIR}/background.path") else ""
             idx = (bgs.index(cur) + 1) % len(bgs) if cur in bgs else 0
             apply_theme(tname, bgs[idx])
