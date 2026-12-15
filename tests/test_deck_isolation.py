@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -36,3 +39,24 @@ class BridgeIsolationTest(unittest.TestCase):
         writes = overlay.split("private fun writeBridgeLine", 1)[1].split("private fun sendJson", 1)[0]
         self.assertIn('if (activity.packageName.endsWith(".acceptance")) 18902 else 18901', writes)
         self.assertIn('InetSocketAddress("127.0.0.1", port)', writes)
+
+    def test_fresh_bridge_process_keeps_component_tree_immutable(self):
+        # A cached module in the test process can otherwise mask an unexpected .pyc.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("omarchy-deck-bridge.py", "omarchy_session.py"):
+                shutil.copyfile(BIN / name, Path(tmp) / name)
+            probe = """
+import runpy, sys
+from unittest.mock import patch
+sys.path.insert(0, '.')
+bridge = runpy.run_path("omarchy-deck-bridge.py")
+with patch("threading.Thread"), patch("socket.socket") as server:
+    server.return_value.listen.side_effect = OSError()
+    try:
+        bridge["cmd_server"]()
+    except OSError:
+        pass
+    server.return_value.bind.assert_called_once()
+"""
+            subprocess.run([sys.executable, "-I", "-c", probe], cwd=tmp, check=True, timeout=10)
+            self.assertFalse((Path(tmp) / "__pycache__").exists())

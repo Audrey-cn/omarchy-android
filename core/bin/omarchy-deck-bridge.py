@@ -350,6 +350,9 @@ def _self_heal_watchdog(interval=15.0):
 
 
 def cmd_server():
+    # Recovery checks every file in the managed directory, including bytecode.
+    import sys
+    sys.dont_write_bytecode = True
     from omarchy_session import deck_port
     port = deck_port()
     threading.Thread(target=_self_heal_watchdog, daemon=True).start()
