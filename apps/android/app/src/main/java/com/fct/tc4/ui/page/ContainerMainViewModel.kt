@@ -37,6 +37,7 @@ import com.fct.tc4.TinyMicrophone
 import com.fct.tc4.R
 import com.fct.tc4.TinyIpp
 import com.fct.tc4.TinyStorage
+import com.fct.tc4.OmarchyRuntimeIdentity
 import com.fct.tc4.ProotRuntimePolicy
 import com.fct.tc4.ui.misc.ConfigManager
 import com.fct.tc4.ui.misc.Global
@@ -204,11 +205,6 @@ class ContainerMainViewModel(
         Global.setupEnvironment()
         Global.sendCommand("rm ${getApplication<Application>().filesDir}/boot_${code}.sh")
         val merged = collectEnabledOptions()
-        val application = getApplication<Application>()
-        val packageInfo = application.packageManager.getPackageInfo(application.packageName, 0)
-        merged.env.removeAll { it.substringBefore('=') in setOf("OMARCHY_APK_VERSION_CODE", "OMARCHY_APK_VERSION_NAME", "OMARCHY_RUNTIME_API", "OMARCHY_RUNTIME_KIND") }
-        merged.env.addAll(com.fct.tc4.OmarchyRuntimeIdentity.environment(
-            code, packageInfo.versionCode, packageInfo.versionName ?: "unknown"))
         for (cmd in merged.postEndHostCommands) {
             Global.sendCommand(cmd)
         }
@@ -303,8 +299,18 @@ class ContainerMainViewModel(
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun launchContainer() {
-
         val merged = collectEnabledOptions()
+        if (code == "omarchy") {
+            // The guest starts with env -i. Supply the running APK's identity through EXTRA_ENV.
+            val application = getApplication<Application>()
+            val packageInfo = application.packageManager.getPackageInfo(application.packageName, 0)
+            val identity = OmarchyRuntimeIdentity.environment(
+                code, packageInfo.versionCode, packageInfo.versionName ?: "unknown"
+            )
+            val keys = identity.map { it.substringBefore('=') }
+            merged.env.removeAll { it.substringBefore('=') in keys }
+            merged.env.addAll(identity)
+        }
         // 处理 lstat-cache feature：解析路径，生成 --assured-path= 参数
         merged.args.addAll(collectLstatCacheArgs())
         // 处理 storage feature：生成 --tiny-storage 和初始 --bind= 参数

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Omarchy Deck Bridge (Linux-side receiver for OmarchyDeck.apk)
-Listens on TCP 127.0.0.1:18901 for newline-delimited JSON commands:
+Listens on TCP 127.0.0.1:18901 (18902 for isolated acceptance builds) for newline-delimited JSON commands:
   - {"type": "key", "key": "...", "super": bool, "ctrl": bool, "alt": bool, "shift": bool}
   - {"type": "text", "text": "中文/英文语音识别文本"} -> Copies to Wayland clipboard & pastes into focused window
   - {"type": "cmd", "cmd": "apps|menu|terminal|kill|fullscreen|ime|phone_toggle|scale_<preset>"}
@@ -16,7 +16,6 @@ import subprocess
 import tempfile
 import threading
 
-CMD_PORT = 18901
 STATE_FILE = "/root/.local/state/omarchy/deck-orientation"
 QUEUE_DIR = "/tmp/omarchy-browser-queue"
 # JSON numeric scalar plus the two-decimal text consumed by the panel/theme engine.
@@ -351,12 +350,14 @@ def _self_heal_watchdog(interval=15.0):
 
 
 def cmd_server():
+    from omarchy_session import deck_port
+    port = deck_port()
     threading.Thread(target=_self_heal_watchdog, daemon=True).start()
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", CMD_PORT))
+    srv.bind(("127.0.0.1", port))
     srv.listen(16)
-    print(f"[OmarchyDeckBridge] Listening on 127.0.0.1:{CMD_PORT}", flush=True)
+    print(f"[OmarchyDeckBridge] Listening on 127.0.0.1:{port}", flush=True)
 
     while True:
         conn, _ = srv.accept()

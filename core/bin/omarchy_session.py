@@ -8,6 +8,11 @@ import subprocess
 import socket
 
 
+def deck_port():
+    """Match Gradle's paired versionName and applicationId suffixes."""
+    return 18902 if os.environ.get("OMARCHY_APK_VERSION_NAME", "").endswith(".acceptance") else 18901
+
+
 def select_sway_socket(environment, directory=Path("/tmp")):
     def active(path):
         try:

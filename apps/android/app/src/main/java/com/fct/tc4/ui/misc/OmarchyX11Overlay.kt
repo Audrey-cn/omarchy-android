@@ -957,7 +957,9 @@ object OmarchyX11Overlay {
         private fun sendResize(w: Int, h: Int) = sendJson("""{"type":"resize","w":$w,"h":$h}""")
 
         private fun writeBridgeLine(socket: Socket, jsonLine: String) {
-            socket.connect(InetSocketAddress("127.0.0.1", 18901), 500)
+            // Never retry on the release port. A simultaneous desktop may own it.
+            val port = if (activity.packageName.endsWith(".acceptance")) 18902 else 18901
+            socket.connect(InetSocketAddress("127.0.0.1", port), 500)
             socket.soTimeout = 1_000
             socket.getOutputStream().apply {
                 write((jsonLine + "\n").toByteArray(Charsets.UTF_8))
