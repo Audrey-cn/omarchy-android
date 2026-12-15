@@ -5,7 +5,7 @@
 # Omarchy Android
 
 <p><strong>Run Ubuntu 24.04 and Sway on an ARM64 Android phone or tablet without root.</strong><br />
-Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. The Redmi K90 Pro Max test on Android 17 covered both SSH and a VNC handshake through the tunnel.</p>
+Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a href="docs/reports/device-evidence.md">earlier Redmi K90 Pro Max test</a> recorded SSH and a tunneled VNC handshake on Android 17.</p>
 
 <p>
   <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><img src="https://img.shields.io/badge/APK-v1.0.5-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.5"></a>
@@ -23,7 +23,7 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. The R
   <a href="#-pocket-server--oria">Pocket Server × Oria</a> ·
   <a href="#-how-omarchy-android-is-different">Why Omarchy</a> ·
   <a href="#-quick-start">Quick Start</a> ·
-  <a href="#-real-device-verification-matrix">Verified Devices</a> ·
+  <a href="#-real-device-results">Device Tests</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
@@ -33,19 +33,19 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. The R
 
 ## ⚡ Quick Start
 
-**Rootless app** · You need an ARM64 Android device (Android 9 or newer). Allow about 4.5 GB for the current image, download cache and installation margin. Check the space shown in the app. Download time depends on your connection.
+**Rootless app** · You need an ARM64 Android device (Android 9 or newer). Allow about 4.5 GB for online installation, or about 5.4 GB if importing a local archive and retaining the original on the phone. Download time depends on your connection.
 
 1. Get `OmarchyAndroid-v1.0.5-arm64.apk` from the [v1.0.5 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5). Install and open the app. The app includes the display and PRoot runtime. You can skip Termux.
 2. Refresh the [image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images), choose a compatible Ubuntu image, then tap **Download and install desktop**. You can pause, resume or import a matching `rootfs.tar.zst`.
 3. Tap **Launch desktop**. Look for the Sway desktop and top bar, then try the floating keyboard or press `Super + Space` to open the app grid.
 
-[Installation and updates](docs/initial-install.md#english) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english)
+[Installation and updates](docs/initial-install.md#english) · [Device tests](docs/reports/device-evidence.md) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english)
 
 ---
 
 ## 📱 Real-Device Showcase
 
-Every screenshot below was captured directly on real Android phones (**Redmi K90 Pro Max · Android 17 Rootless** &amp; **Redmi K20 Pro · ARM64**):
+These earlier screenshots come from two phones (**Redmi K90 Pro Max · Android 17 Rootless** &amp; **Redmi K20 Pro · ARM64**):
 
 | Tokyo Night Breathing Splash &amp; Attribution | 4-Step Interactive High-DPI Onboarding |
 | :---: | :---: |
@@ -70,7 +70,7 @@ The [Oria](https://github.com/Audrey-cn/Oria) connection is optional. Choose the
 
 The checks above show settings without starting services. [Configure access first](docs/always-on-home-server.md#english). The launcher defaults to SSH on port 8022 with VNC off. Add `--with-vnc` for authenticated VNC on loopback and `--with-tailscale` for userspace Tailscale SSH on port 22. Keep the launcher running and start it manually after reboot.
 
-**What the device test established.** On the K90 Pro Max, Oria connected over SSH across networks and received an `RFB 003.008` handshake through the tunnel. [About 3 W at the wall](docs/always-on-home-server.md#english) is a light-load planning estimate. Power draw and overnight availability still need measurement on each device.
+**Connection evidence.** The [earlier K90 test](docs/reports/device-evidence.md) recorded cross-network SSH and an `RFB 003.008` greeting through Oria’s tunnel. That record predates the current image and does not establish VNC login or keyboard input. [About 3 W at the wall](docs/always-on-home-server.md#english) is a light-load planning estimate. Power draw and overnight availability still need measurement on each device.
 
 ### Can you reconnect after locking the phone?
 
@@ -94,7 +94,7 @@ flowchart TD
 | --- | --- |
 | Touch and keyboard | Use the in-app edge handle, floating keyboard and portrait viewport adjustment without an Android overlay permission. |
 | Desktop sessions | Follow startup progress and stop the session from the Android notification. |
-| ARM64 applications | Try VS Code, Codex, Claude, Hermes or Firefox. See the device matrix below for the configurations tested. |
+| ARM64 applications | Try VS Code, Codex, Claude, Hermes or Firefox. See the [earlier screenshots](#-real-device-showcase) for examples. |
 | Updates | Choose a download mirror, resume interrupted transfers and check component versions separately from the APK. |
 
 ### Engineering Details Under the Hood
@@ -145,14 +145,15 @@ flowchart TD
 
 ---
 
-## ✅ Real-Device Verification Matrix
+## ✅ Real-Device Results
 
-These results span multiple builds. The [v1.0.5 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) covers an upgrade and keyboard checks on the K90. Separate K20 reports cover [initial installation](docs/reports/online-installer-k20-20261123.md) and [component updates on both routes](docs/reports/update-maintenance-k20-20261124.md#L39-L43). A fresh installation with the current APK and online image remains to be verified.
+[Device records by build](docs/reports/device-evidence.md) · [Verify 52 desktop files across two releases](docs/reports/initial-desktop-20261215.md#english)
 
-| Device | OS &amp; Mode | Resolution | Verified Highlights |
-| :--- | :--- | :--- | :--- |
-| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · Rootless** | `2608 × 1200` (480 dpi) | Fresh image mirror install (`5.52 MB/s`), breathing splash + unified notification, `1.5×` onboarding, Bottom Dock, `fcitx5` Pinyin, PulseAudio, Firefox Bilibili HTML5 playback, **Oria connection check** (`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` coexisting with FlClash VPN, live cross-network SSH &amp; `RFB 003.008` VNC handshake through the Oria tunnel) |
-| **Redmi K20 Pro** | Rooted device, separate APK PRoot and root chroot runs | `2340 × 1080` | Clean-slate install, LTE mirror failover, APK in-place upgrade with data retained in this test, Update Center `recover` + re-upgrade, **Hermes Desktop** (MiMo + local terminal tool calling), **Claude Desktop + CC Switch** (3P Gateway + MiMo), **Codex / ChatGPT Desktop**, **VS Code**, **Helix** |
+| Device | Test conditions | Observations |
+| --- | --- | --- |
+| **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · release APK v1.0.5 | The APK opened and the catalog refreshed to `6c8d51b24f4c`. In-app download was incomplete. Offline import and first desktop launch remain unverified. |
+| **Redmi K90 Pro Max** | Android 17 · rootless · [v1.0.4 → v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) with desktop component 1.0.30 | In-place upgrade, moving windows and switching workspaces from the floating keyboard, and Waybar updates. The earlier SSH test is separate. |
+| **Redmi K20 Pro** | [Earlier installation](docs/reports/online-installer-k20-20261123.md) and [component maintenance](docs/reports/update-maintenance-k20-20261124.md#L39-L43) | An isolated acceptance app completed offline import and a full resume via a temporary proxy. All 13 file hashes matched after upgrading test builds 62 → 72. Root chroot was tested separately. |
 
 ---
 

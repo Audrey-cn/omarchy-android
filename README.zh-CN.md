@@ -5,7 +5,7 @@
 # Omarchy Android
 
 <p><strong>在 ARM64 安卓手机或平板上运行 Ubuntu 24.04 和 Sway 桌面，免 Root。</strong><br />
-在手机上用触屏或键盘操作，也可以从 Oria 远程连接。Redmi K90 Pro Max 的 Android 17 实机测试记录了跨网 SSH 连接和隧道内的 VNC 握手。</p>
+在手机上用触屏或键盘操作，也可以从 Oria 远程连接。<a href="docs/reports/device-evidence.md">早期 Redmi K90 Pro Max 真机记录</a>显示，Android 17 上曾完成跨网 SSH 连接和隧道内的 VNC 握手。</p>
 
 <p>
   <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5"><img src="https://img.shields.io/badge/APK-v1.0.5-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.5"></a>
@@ -23,7 +23,7 @@
   <a href="#-口袋服务器--oria">口袋服务器 × Oria</a> ·
   <a href="#-为什么选择-omarchy-android">核心差异</a> ·
   <a href="#-快速上手">快速上手</a> ·
-  <a href="#-双机型实机验证矩阵">验证矩阵</a> ·
+  <a href="#-实机验证记录">真机记录</a> ·
   <a href="docs/ARCHITECTURE.md">架构文档</a>
 </p>
 
@@ -33,19 +33,19 @@
 
 ## ⚡ 快速上手
 
-**免 Root 一体 App** · 适用于 Android 9 及以上的 ARM64 手机或平板。当前镜像、下载缓存和安装余量合计约需 4.5 GB，以 App 显示的空间需求为准。下载时间取决于网络。
+**免 Root 一体 App** · 适用于 Android 9 及以上的 ARM64 手机或平板。当前镜像在线安装约需 4.5 GB。若从手机存储导入并保留下载原件，共预留约 5.4 GB。下载时间取决于网络。
 
 1. 到 [v1.0.5 正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) 下载 `OmarchyAndroid-v1.0.5-arm64.apk`，安装并打开。App 已内置显示组件和 PRoot，无需另装 Termux。
 2. 刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)，选择兼容的 Ubuntu 镜像，点击**下载并安装桌面**。支持暂停续传，也可以导入匹配的 `rootfs.tar.zst`。
 3. 点击**启动桌面**。看到 Sway 桌面和顶栏后，试用悬浮键盘，或按 `Super + Space` 打开应用网格。
 
-[安装与更新](docs/initial-install.md#新用户首次安装) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文)
+[安装与更新](docs/initial-install.md#新用户首次安装) · [真机记录](docs/reports/device-evidence.md) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文)
 
 ---
 
 ## 📱 真机实拍展示
 
-以下全部截图均为真机实拍（**Redmi K90 Pro Max · Android 17 纯非 Root** 与 **Redmi K20 Pro · ARM64**）：
+下方是早期真机截图（**Redmi K90 Pro Max · Android 17 纯非 Root** 与 **Redmi K20 Pro · ARM64**）：
 
 | Tokyo Night 极客呼吸启动页与作者署名 | 4 步交互式高分屏实时缩放引导 |
 | :---: | :---: |
@@ -70,7 +70,7 @@
 
 以上检查只显示设置，不启动服务。请先按[连接指南](docs/always-on-home-server.md#简体中文)配置认证。启动器默认使用 SSH 端口 8022，VNC 默认关闭。加 `--with-vnc` 可在回环地址启用带认证的 VNC，加 `--with-tailscale` 则使用用户态 Tailscale SSH，端口为 22。使用期间保持启动器运行，手机重启后需要手动启动。
 
-**实机验证范围**　Redmi K90 Pro Max 上，Oria 跨网 SSH 连接成功，并通过隧道收到 `RFB 003.008` 握手。[插座侧约 3 W](docs/always-on-home-server.md#简体中文) 是轻载规划估算。实际功耗和整夜在线情况需要在各自设备上另测。
+**实机验证范围**　[早期 K90 记录](docs/reports/device-evidence.md)显示，Oria 跨网 SSH 连接成功，并通过隧道收到 `RFB 003.008` 握手。该记录早于当前镜像发布，未确认 VNC 登录和键盘输入。[插座侧约 3 W](docs/always-on-home-server.md#简体中文) 是轻载规划估算。实际功耗和整夜在线情况需要在各自设备上另测。
 
 ### 锁屏后还能重新连接吗？
 
@@ -94,7 +94,7 @@ flowchart TD
 | --- | --- |
 | 小屏触控 | 贴边手柄、悬浮键盘和竖屏视口调整都在应用内完成，无需系统悬浮窗权限。 |
 | 桌面会话 | 启动时可以查看进度，也可以从安卓通知栏关闭桌面。 |
-| ARM64 应用 | 试用 VS Code、Codex、Claude、Hermes 或 Firefox。已测组合见下方实机矩阵。 |
+| ARM64 应用 | 试用 VS Code、Codex、Claude、Hermes 或 Firefox。部分应用见[早期实拍](#-真机实拍展示)。 |
 | 下载与更新 | 支持选择镜像、断点续传，桌面组件和 APK 可分别检查更新。 |
 
 ### 深入工程细节（按需展开）
@@ -145,14 +145,15 @@ flowchart TD
 
 ---
 
-## ✅ 双机型实机验证矩阵
+## ✅ 实机验证记录
 
-下表汇总多个版本和轮次。K90 的 [v1.0.5 发布记录](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)覆盖了升级和键盘操作。K20 的[首次安装](docs/reports/online-installer-k20-20261123.md)与[两种环境下的组件更新](docs/reports/update-maintenance-k20-20261124.md#L39-L43)有独立记录。当前 APK 与在线镜像组合的全新安装仍待验证。
+[查看按版本整理的原件](docs/reports/device-evidence.md) · [核对初装版本与桌面组件的 52 个文件](docs/reports/initial-desktop-20261215.md)
 
-| 测试机型 | 系统与权限 | 分辨率 | 已测试项目 |
-| :--- | :--- | :--- | :--- |
-| **Redmi K90 Pro Max** | **Android 17 (SDK 37) · 纯非 Root** | `2608 × 1200` (480 dpi) | 镜像国内加速（峰值 `5.52 MB/s`）、呼吸启动页 + 单通知栏卡片、`1.5×` 引导、底部 Dock、`fcitx5` 拼音、PulseAudio、Firefox B 站 HTML5 视频与弹幕、**Oria 连接检查**（`openssh-server` + `wayvnc` + `Tailscale 1.106.4` `--tun=userspace-networking` 与 FlClash VPN 在本次测试中共存，跨网 SSH 与 `RFB 003.008` VNC 隧道握手） |
-| **Redmi K20 Pro** | 已 Root 设备，分轮测试一体 APK 的 PRoot 和 Root chroot | `2340 × 1080` | 干净首装、LTE 多源容灾切换、APK 覆盖升级后数据保留、更新中心 `recover` 回滚与重升、**Hermes Desktop**（MiMo + 本地终端 Tool Calling）、**Claude Desktop + CC Switch**（3P 网关 + MiMo）、**Codex / ChatGPT Desktop**、**VS Code**、**Helix** |
+| 设备 | 测试条件 | 观察结果 |
+| --- | --- | --- |
+| **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · v1.0.5 正式 APK | 安装后进入初装页，刷新目录后可选 `6c8d51b24f4c`。应用内下载未完成，离线导入和桌面启动待验。 |
+| **Redmi K90 Pro Max** | Android 17 · 免 Root · [v1.0.4 → v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) 与桌面组件 1.0.30 | 覆盖升级，测试悬浮键盘移动窗口、切换工作区和 Waybar 同步。早期的跨网连接记录独立列在上文。 |
+| **Redmi K20 Pro** | [旧镜像首次安装](docs/reports/online-installer-k20-20261123.md)及[组件维护](docs/reports/update-maintenance-k20-20261124.md#L39-L43) | 早期验收包完成离线导入，完整续传通过临时代理完成。测试版 62 → 72 升级后，13 个受检文件的哈希全部一致。Root chroot 另行测试。 |
 
 ---
 

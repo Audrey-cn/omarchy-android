@@ -4,6 +4,8 @@
 
 ## English
 
+[Oria companion settings](https://github.com/Audrey-cn/Oria/blob/master/docs/guides/android-omarchy-bot-computer.md) · [Device evidence](reports/device-evidence.md) · [Which image includes the launcher?](reports/initial-desktop-20261215.md#english)
+
 Run SSH jobs on an ARM64 phone or tablet while it stays reachable. **About 3 W at the wall** is a planning estimate under light load. No power trace or uptime guarantee accompanies that figure. [Test reconnection and measure your setup](#lock-screen-test) before relying on it.
 
 ### Choose where SSH should land
@@ -103,6 +105,8 @@ Close the viewer and disconnect SSH. Press **Ctrl+C** in the tunnel terminal, th
 4. For a power measurement, use a wall meter and a stable charge level. Report energy in Wh divided by elapsed hours, plus workload, screen state, radio, charger and starting/ending battery level. Keep charging and idle readings separate.
 
 ## 简体中文
+
+[Oria 副主机设置](https://github.com/Audrey-cn/Oria/blob/master/docs/guides/android-omarchy-bot-computer.md) · [按版本查真机记录](reports/device-evidence.md) · [镜像中的启动器](reports/initial-desktop-20261215.md)
 
 闲置 ARM64 手机或平板可以用来跑 SSH 任务。**插座侧约 3 W** 仅用于轻负载用电估算，目前没有配套的原始功耗记录，也没有全天在线保证。建议先做[锁屏重连测试](#锁屏重连测试)，再实测功耗。
 

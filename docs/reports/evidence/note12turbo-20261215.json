@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-15",
+  "device": {
+    "market_name": "Redmi Note 12 Turbo",
+    "android": "15",
+    "api": 35,
+    "hyperos": "3.0",
+    "abi": "arm64-v8a",
+    "physical_resolution": [
+      1080,
+      2400
+    ]
+  },
+  "app": {
+    "package": "com.omarchy.android",
+    "release": "v1.0.5",
+    "version_code": 105,
+    "apk_sha256": "6fba01ed8c8eeb6991fbb01b5d30f3ffc76db9d0aec9afd69013d9404c29466c",
+    "signer_certificate_sha256": "bcb2f64501107f9425a0efe9193f3703acddb6e34daa54196978de7720c86c17",
+    "package_present_for_test_user_before_install": false,
+    "installed": true,
+    "first_launch": true,
+    "initial_install_result": "INSTALL_FAILED_USER_RESTRICTED",
+    "retry_result": "Success"
+  },
+  "catalog": {
+    "first_visible_image": "desktop-ubuntu24-e55030353df6",
+    "after_refresh": "desktop-ubuntu24-6c8d51b24f4c",
+    "displayed_size_mb": 933.71,
+    "first_displayed_size_mb": 999.75
+  },
+  "app_download": {
+    "outcome": "incomplete",
+    "observations": [
+      "586.56 KB of 933.71 MB shown (source 1 of 3)",
+      "Connecting with 0 B shown (source 1 of 1)",
+      "Returned to the initial selection prompt"
+    ],
+    "cause": null,
+    "resumption_verified": false,
+    "route_continuity": "Not established"
+  },
+  "not_tested": [
+    "component upgrade to 1.0.30",
+    "SSH login",
+    "VNC authentication and interactive desktop",
+    "new connection after 10 minutes locked",
+    "overnight uptime",
+    "wall power"
+  ],
+  "offline_import": {
+    "expected_bytes": 933708481,
+    "expected_sha256": "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c",
+    "host_sha256_verified": true,
+    "phone_sha256_verified": false,
+    "import_started": false,
+    "desktop_observed": false
+  },
+  "screenshots": {
+    "note12turbo-installer-20261215.png": {
+      "width": 1080,
+      "height": 2245,
+      "sha256": "e124972b570a40335288d5b1c69e9eb7919e55a45e63d1a3a5b5b2791760e7a4"
+    }
+  }
+}

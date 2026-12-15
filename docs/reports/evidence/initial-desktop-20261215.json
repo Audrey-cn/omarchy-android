@@ -1,0 +1,21 @@
+{
+  "image_package": "1.0.0",
+  "release_package": "1.0.28",
+  "source_commit": "6c8d51b24f4c657328692d0fad7cb21090bf23a3",
+  "matched_files": 52,
+  "launcher_link": "/usr/lib/omarchy-android/desktop/bin/omarchy-pocket-server",
+  "launcher_sha256": "279b21686de93c06d052f9117d03f4dd221858ffc5dacf31ba9205d7404fb3e2",
+  "update_comparison": {
+    "package": "1.0.30",
+    "source_commit": "9389d742b0d7e828b064c0b9ec90764cc282198b",
+    "matched_files": 48,
+    "added": [],
+    "removed": [],
+    "changed": [
+      "bin/omarchy-deck-bridge.py",
+      "bin/omarchy-panel",
+      "bin/omarchy-theme-engine.py",
+      "bin/omarchy-updates"
+    ]
+  }
+}
