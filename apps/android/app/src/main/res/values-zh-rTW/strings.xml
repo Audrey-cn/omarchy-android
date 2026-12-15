@@ -428,7 +428,7 @@
     <string name="omarchy_setup_image_version">桌面映像版本</string>
     <string name="omarchy_setup_loading_images">正在載入可用映像…</string>
     <string name="omarchy_setup_route_title">下載線路 / Download Route</string>
-    <string name="omarchy_setup_route_guidance">中國大陸直連較慢時可切換加速；SHA-256 或大小驗證失敗會自動回退 GitHub 官方來源。切換線路前請暫停下載。</string>
+    <string name="omarchy_setup_route_guidance">直連較慢時，可暫停並切換加速。變更來源可能從頭下載，映像驗證失敗會回退 GitHub 官方來源。</string>
     <string name="omarchy_setup_route_direct">GitHub 直連</string>
     <string name="omarchy_setup_route_accel">中國大陸加速</string>
     <string name="omarchy_setup_route_custom">自訂鏡像</string>
@@ -440,6 +440,9 @@
     <string name="omarchy_setup_route_edit">修改鏡像前綴</string>
     <string name="omarchy_setup_download_install">下載並安裝桌面</string>
     <string name="omarchy_setup_pause_download">暫停下載</string>
+    <string name="omarchy_setup_confirm_cancel">要清除下載和安裝快取嗎？若要保留可續傳的進度，請返回並暫停下載。已安裝的桌面和原始本機檔案不受影響。</string>
+    <string name="omarchy_setup_remove_download">清除下載</string>
+    <string name="omarchy_setup_restart">重新下載並安裝</string>
     <string name="omarchy_setup_cancel_download">取消下載</string>
     <string name="omarchy_setup_offline_title">離線匯入與鏡像站</string>
     <string name="omarchy_setup_offline_summary">下載會自動續傳並改用備用鏡像站。你也可以預先下載 rootfs.tar.zst 並在本機匯入。</string>
@@ -468,22 +471,22 @@
     <string name="omarchy_setup_cleaning_cache">正在清理已取消的安裝快取…</string>
     <string name="omarchy_setup_insufficient_space">儲存空間不足。請釋放空間後再試。現有資料不受影響。</string>
     <string name="omarchy_setup_existing_desktop">發現現有的桌面。為保護資料，已停止初始安裝。</string>
-    <string name="omarchy_setup_incomplete">下載或安裝未完成。可復原的進度已保存。請繼續，或改選離線映像。</string>
-    <string name="omarchy_setup_paused">已暫停。重新開啟應用程式即可繼續。</string>
+    <string name="omarchy_setup_incomplete">下載或安裝未完成。請重試、切換線路或選取本機映像。</string>
+    <string name="omarchy_setup_paused">已暫停，可在此繼續或稍後返回。</string>
     <string name="omarchy_setup_source">映像來源 %1$d / %2$d</string>
     <string name="omarchy_setup_connecting">%1$s · 正在連線…</string>
     <string name="omarchy_setup_checking_progress">正在檢查先前的安裝進度…</string>
     <string name="omarchy_setup_complete">桌面安裝完成，可以啟動。</string>
     <string name="omarchy_setup_verifying_image">正在驗證映像完整性…</string>
     <string name="omarchy_setup_reading_local">正在讀取本機映像…</string>
-    <string name="omarchy_setup_network_retry">網路或鏡像站暫時無法使用。已下載的內容會保留，正在重試。</string>
+    <string name="omarchy_setup_network_retry">目前來源暫時無法使用，正在重試。有可用的中斷點時會自動續傳。</string>
     <string name="omarchy_setup_preparing_install">正在驗證並準備安裝…</string>
     <string name="omarchy_setup_extracting">正在解壓並設定桌面，請稍候…</string>
     <string name="omarchy_setup_cleanup_failed">部分安裝快取無法清除。請重新開啟應用程式後再次取消。</string>
     <string name="omarchy_setup_cancelled">下載已取消。現有的桌面資料不受影響。</string>
     <string name="omarchy_setup_notification_title">Omarchy 桌面安裝</string>
     <string name="omarchy_setup_progress_saved">下載進度已保存。返回應用程式查看詳情。</string>
-    <string name="omarchy_setup_interrupted">先前的工作已中斷。進度已保存，可以繼續。</string>
+    <string name="omarchy_setup_interrupted">先前的工作已中斷，下方顯示可復原的進度。</string>
     <string name="omarchy_setup_state_unavailable">無法取得先前的工作資訊。請重新選取映像。</string>
 
     <!-- Omarchy session, permissions, and project support -->

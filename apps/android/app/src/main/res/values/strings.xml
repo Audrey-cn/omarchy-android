@@ -439,7 +439,7 @@
     <string name="omarchy_setup_image_version">Desktop image version</string>
     <string name="omarchy_setup_loading_images">Loading available images…</string>
     <string name="omarchy_setup_route_title">Download Route</string>
-    <string name="omarchy_setup_route_guidance">If GitHub is slow in China, try the accelerator. SHA-256 or size check failures automatically fall back to GitHub. Pause before changing routes.</string>
+    <string name="omarchy_setup_route_guidance">Pause before changing routes. A different source may need to start from zero. Failed mirror checks fall back to GitHub.</string>
     <string name="omarchy_setup_route_direct">Direct · GitHub</string>
     <string name="omarchy_setup_route_accel">China Accelerator</string>
     <string name="omarchy_setup_route_custom">Custom Mirror</string>
@@ -451,6 +451,9 @@
     <string name="omarchy_setup_route_edit">Edit mirror prefix</string>
     <string name="omarchy_setup_download_install">Download and install desktop</string>
     <string name="omarchy_setup_pause_download">Pause download</string>
+    <string name="omarchy_setup_confirm_cancel">Remove the downloaded image and installation cache? To keep resumable progress, go back and pause instead. Installed desktops and the original local file are unaffected.</string>
+    <string name="omarchy_setup_remove_download">Remove download</string>
+    <string name="omarchy_setup_restart">Retry download and install</string>
     <string name="omarchy_setup_cancel_download">Cancel download</string>
     <string name="omarchy_setup_offline_title">Offline import and mirrors</string>
     <string name="omarchy_setup_offline_summary">Downloads resume automatically and fall back to alternate mirrors. You can also download rootfs.tar.zst in advance and import it locally.</string>
@@ -479,22 +482,22 @@
     <string name="omarchy_setup_cleaning_cache">Cleaning up the cancelled installation cache…</string>
     <string name="omarchy_setup_insufficient_space">Not enough storage. Free up space and try again. Existing data is unchanged.</string>
     <string name="omarchy_setup_existing_desktop">An existing desktop was found. Initial setup stopped to protect your data.</string>
-    <string name="omarchy_setup_incomplete">Download or installation did not finish. Recoverable progress is saved. Resume or choose an offline image.</string>
-    <string name="omarchy_setup_paused">Paused. Reopen the app to resume.</string>
+    <string name="omarchy_setup_incomplete">Download or installation did not finish. Retry, change routes, or select a local image.</string>
+    <string name="omarchy_setup_paused">Paused. Continue here or return later.</string>
     <string name="omarchy_setup_source">Image source %1$d / %2$d</string>
     <string name="omarchy_setup_connecting">%1$s · Connecting…</string>
     <string name="omarchy_setup_checking_progress">Checking previous installation progress…</string>
     <string name="omarchy_setup_complete">Desktop installation complete. Ready to launch.</string>
     <string name="omarchy_setup_verifying_image">Verifying image integrity…</string>
     <string name="omarchy_setup_reading_local">Reading local image…</string>
-    <string name="omarchy_setup_network_retry">The network or mirror is temporarily unavailable. Retrying with your downloaded data preserved.</string>
+    <string name="omarchy_setup_network_retry">The source is temporarily unavailable. Retrying from the last usable checkpoint.</string>
     <string name="omarchy_setup_preparing_install">Verifying and preparing installation…</string>
     <string name="omarchy_setup_extracting">Extracting and configuring the desktop. Please wait…</string>
     <string name="omarchy_setup_cleanup_failed">Some installation cache files could not be removed. Reopen the app and try cancelling again.</string>
     <string name="omarchy_setup_cancelled">Download cancelled. Existing desktop data is unchanged.</string>
     <string name="omarchy_setup_notification_title">Omarchy Desktop installation</string>
     <string name="omarchy_setup_progress_saved">Download progress saved. Return to the app for details.</string>
-    <string name="omarchy_setup_interrupted">The previous task was interrupted. Your progress is saved and can be resumed.</string>
+    <string name="omarchy_setup_interrupted">The previous task stopped. The available progress is shown below.</string>
     <string name="omarchy_setup_state_unavailable">Previous task details are unavailable. Please select an image again.</string>
 
     <!-- Omarchy session, permissions, and project support -->

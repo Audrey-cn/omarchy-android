@@ -61,10 +61,11 @@ class DesktopSetupActivity : AppCompatActivity() {
     private var catalogJob: Job? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startTransfer(pendingId) }
     private val pickLocal = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val image = selected()
-        if (uri != null && image != null) {
+        // The picker can outlive the activity. Its result may arrive before the catalog reloads.
+        val imageId = pendingId
+        if (uri != null && imageId != null) {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            startTransfer(image.id, uri.toString())
+            startTransfer(imageId, uri.toString())
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +73,7 @@ class DesktopSetupActivity : AppCompatActivity() {
         if (resources.configuration.smallestScreenWidthDp < 600) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        pendingId = savedInstanceState?.getString(DesktopInstallService.IMAGE_ID)
         InitialDesktopState.load(this)
         window.statusBarColor = Color.parseColor("#1A1B26")
         window.navigationBarColor = Color.parseColor("#1A1B26")
@@ -252,6 +254,11 @@ class DesktopSetupActivity : AppCompatActivity() {
                 editMirror.visibility = if (custom) View.VISIBLE else View.GONE
                 syncingRoute = false
             }
+            fun refreshCheckpoint() {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    InitialDesktopState.refreshCheckpoint(this@DesktopSetupActivity)
+                }
+            }
             fun editCustomMirror() {
                 val input = EditText(this@DesktopSetupActivity).apply {
                     hint = "https://mirror.example/"
@@ -279,6 +286,7 @@ class DesktopSetupActivity : AppCompatActivity() {
                     dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         try {
                             mirrorStore.set(DownloadMirrorStore.Mode.CUSTOM, input.text.toString())
+                            refreshCheckpoint()
                             dialog.dismiss()
                         } catch (_: IllegalArgumentException) {
                             input.error = getString(R.string.omarchy_setup_route_invalid)
@@ -299,6 +307,7 @@ class DesktopSetupActivity : AppCompatActivity() {
                     else {
                         try {
                             mirrorStore.set(mode)
+                            refreshCheckpoint()
                         } catch (_: IllegalStateException) {
                             Toast.makeText(this@DesktopSetupActivity, R.string.omarchy_setup_route_save_failed, Toast.LENGTH_LONG).show()
                         }
@@ -321,7 +330,16 @@ class DesktopSetupActivity : AppCompatActivity() {
                 startService(Intent(this@DesktopSetupActivity, DesktopInstallService::class.java).setAction(DesktopInstallService.PAUSE))
             }
             cancel = styledButton(this, getString(R.string.omarchy_setup_cancel_download), danger = true) {
-                startService(Intent(this@DesktopSetupActivity, DesktopInstallService::class.java).setAction(DesktopInstallService.CANCEL))
+                val selectedImage = InitialDesktopState.state.value.image
+                android.app.AlertDialog.Builder(this@DesktopSetupActivity)
+                    .setMessage(R.string.omarchy_setup_confirm_cancel)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.omarchy_setup_remove_download) { _, _ ->
+                        val current = InitialDesktopState.state.value
+                        if (current.image == selectedImage && current.phase !in setOf(SetupPhase.COMPLETE, SetupPhase.INSTALLING)) {
+                            startService(Intent(this@DesktopSetupActivity, DesktopInstallService::class.java).setAction(DesktopInstallService.CANCEL))
+                        }
+                    }.show()
             }
         }
 
@@ -340,7 +358,10 @@ class DesktopSetupActivity : AppCompatActivity() {
                 setTextColor(textMuted)
                 setPadding(0, 0, 0, dp(4))
             })
-            local = styledButton(this, getString(R.string.omarchy_setup_import_local)) { pickLocal.launch(arrayOf("*/*")) }
+            local = styledButton(this, getString(R.string.omarchy_setup_import_local)) {
+                pendingId = (InitialDesktopState.state.value.image ?: selected())?.id
+                if (pendingId != null) pickLocal.launch(arrayOf("*/*"))
+            }
             refresh = styledButton(this, getString(R.string.omarchy_setup_refresh_images)) { loadImages(true) }
             styledButton(this, getString(R.string.omarchy_setup_slow_download)) {
                 android.app.AlertDialog.Builder(this@DesktopSetupActivity).setTitle(R.string.omarchy_setup_offline_dialog_title)
@@ -383,6 +404,10 @@ class DesktopSetupActivity : AppCompatActivity() {
         // Show the bundled/cache catalog before starting a quiet network refresh.
         loadImages(false, refreshAfterLoad = true)
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(DesktopInstallService.IMAGE_ID, pendingId)
+        super.onSaveInstanceState(outState)
+    }
     private fun loadImages(network: Boolean, quiet: Boolean = false, refreshAfterLoad: Boolean = false) {
         catalogJob?.cancel()
         refresh.isEnabled = false
@@ -420,7 +445,14 @@ class DesktopSetupActivity : AppCompatActivity() {
         val active = state.phase in setOf(SetupPhase.DOWNLOADING, SetupPhase.IMPORTING, SetupPhase.VERIFYING, SetupPhase.INSTALLING)
         val action = initialDesktopAction(state.phase == SetupPhase.COMPLETE, installed)
         val ready = action == InitialDesktopAction.LAUNCH
-        start.setText(when { ready -> R.string.omarchy_setup_launch; action == InitialDesktopAction.RECOVER -> R.string.omarchy_setup_recover; state.phase == SetupPhase.PAUSED || state.phase == SetupPhase.FAILED -> R.string.omarchy_setup_resume; else -> R.string.omarchy_setup_download_install })
+        val stopped = state.phase == SetupPhase.PAUSED || state.phase == SetupPhase.FAILED
+        start.setText(when {
+            ready -> R.string.omarchy_setup_launch
+            action == InitialDesktopAction.RECOVER -> R.string.omarchy_setup_recover
+            stopped && state.downloaded == 0L && state.importUri == null -> R.string.omarchy_setup_restart
+            stopped -> R.string.omarchy_setup_resume
+            else -> R.string.omarchy_setup_download_install
+        })
         start.isEnabled = ready || (!active && (state.image != null || images.isNotEmpty()) && !installed)
         versions.isEnabled = state.phase == SetupPhase.IDLE && !installed
         routeControls.forEach { it.isEnabled = !active }
@@ -435,11 +467,12 @@ class DesktopSetupActivity : AppCompatActivity() {
         status.text = when {
             ready -> getString(R.string.omarchy_setup_installed)
             action == InitialDesktopAction.RECOVER -> getString(R.string.omarchy_setup_recover_hint)
-            active || state.phase == SetupPhase.PAUSED || state.phase == SetupPhase.FAILED -> {
+            active || stopped -> {
                 val speed = if (state.bytesPerSecond > 0) getString(R.string.omarchy_setup_speed, formatBytes(state.bytesPerSecond)) else ""
                 val remaining = if (state.bytesPerSecond > 0 && state.image != null) getString(R.string.omarchy_setup_remaining, (state.image.bytes - state.downloaded) / state.bytesPerSecond) else ""
                 getString(R.string.omarchy_setup_progress, state.message, formatBytes(state.downloaded), state.image?.let { formatBytes(it.bytes) } ?: "—", speed, remaining).trim()
             }
+            state.message.isNotBlank() -> state.message
             existing -> getString(R.string.omarchy_setup_existing_files)
             images.isEmpty() -> getString(R.string.omarchy_setup_no_images)
             else -> getString(R.string.omarchy_setup_select_hint)

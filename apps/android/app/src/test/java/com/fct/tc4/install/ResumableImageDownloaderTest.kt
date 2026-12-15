@@ -143,6 +143,62 @@ class ResumableImageDownloaderTest {
     }
 
     @Test
+    fun pauseAtTheStartOfAFullReplacementKeepsThePreviousCheckpoint() = serve({
+        send(image, tag)
+    }) { spec, _ ->
+        val directory = temporary.newFolder()
+        val offset = pause(spec, directory)
+        var stop = false
+        assertNull(downloader().download(spec, directory, { stop }) { count, _ -> if (count == 0L) stop = true })
+        assertEquals(offset, downloader().partialBytes(spec, directory))
+    }
+
+    @Test
+    fun publicationIoFailureDoesNotRequestARangePastTheEndOfACompleteBody() = serve({
+        send(image, "W/$tag")
+    }) { spec, requests ->
+        val directory = temporary.newFolder()
+        var stop = false
+        assertNull(downloader().download(spec, directory, { stop }) { count, _ -> stop = count == spec.bytes })
+        val archive = File(directory, "${spec.sha256}.tar.zst")
+        assertThrows(IOException::class.java) {
+            downloader().download(spec, directory) { _, _ -> archive.mkdir() }
+        }
+        assertTrue(archive.delete())
+        assertArrayEquals(image, downloader().download(spec, directory)!!.readBytes())
+        assertEquals(listOf(Request()), requests)
+    }
+
+    @Test
+    fun rejectedRangeRetriesOnceAsAFullRequest() = serve({
+        if (requestedOffset() == null) send(image, tag)
+        else sendResponseHeaders(416, -1)
+    }) { spec, requests ->
+        val directory = temporary.newFolder()
+        val offset = pause(spec, directory)
+        assertArrayEquals(image, downloader().download(spec, directory)!!.readBytes())
+        assertEquals(listOf(Request(), Request("bytes=$offset-", tag), Request()), requests)
+    }
+
+    @Test
+    fun emptyReplacementDoesNotEraseThePreviousCheckpoint() {
+        var empty = false
+        serve({
+            if (empty) send(byteArrayOf(), "\"other\"", declaredLength = image.size.toLong())
+            else sendImageOrRemainder(tag)
+        }) { spec, requests ->
+            val directory = temporary.newFolder()
+            val offset = pause(spec, directory)
+            empty = true
+            assertThrows(IOException::class.java) { downloader().download(spec, directory) }
+            assertEquals(offset, downloader().partialBytes(spec, directory))
+            empty = false
+            assertArrayEquals(image, downloader().download(spec, directory)!!.readBytes())
+            assertEquals(Request("bytes=$offset-", tag), requests.last())
+        }
+    }
+
+    @Test
     fun changedEntityCannotBeAppendedEvenWhenBytesMatch() = serve({
         sendImageOrRemainder(if (requestHeaders.getFirst("Range") == null) tag else "\"replacement\"")
     }) { spec, requests ->

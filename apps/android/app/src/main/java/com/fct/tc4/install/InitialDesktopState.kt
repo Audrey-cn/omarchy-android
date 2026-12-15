@@ -16,7 +16,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class SetupPhase { IDLE, DOWNLOADING, IMPORTING, PAUSED, VERIFYING, INSTALLING, COMPLETE, FAILED }
 data class DesktopSetupState(val phase: SetupPhase = SetupPhase.IDLE, val image: ImageSpec? = null,
     val downloaded: Long = 0, val message: String = "", val bytesPerSecond: Long = 0,
-    val importUri: String? = null)
+    val importUri: String? = null) {
+    // state.json is sampled while downloading. The checkpoint is authoritative after an
+    // interruption, a route change, or a failed final hash that discarded the body.
+    internal inline fun recheckDownload(available: (ImageSpec) -> Long): DesktopSetupState {
+        if (image == null || (phase != SetupPhase.PAUSED && phase != SetupPhase.FAILED)) return this
+        // A paused import can still reopen the document. A failed import must not trap
+        // the retry button on an invalid URI or hide an earlier network checkpoint.
+        if (phase == SetupPhase.PAUSED && importUri != null) return this
+        val bytes = try { available(image) } catch (_: java.io.IOException) { 0L }
+        return copy(downloaded = bytes, bytesPerSecond = 0, importUri = null)
+    }
+}
 
 object InitialDesktopState {
     val running = AtomicBoolean(false)
@@ -32,19 +43,29 @@ object InitialDesktopState {
         if (initialized) return
         initialized = true
         val file = File(directory(context), "state.json")
-        if (!file.isFile || Files.isSymbolicLink(file.toPath()) || file.length() > InitialImageCatalog.MAX_BYTES) return
+        if (!Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
         try {
+            check(!Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() <= InitialImageCatalog.MAX_BYTES)
             val json = JSONObject(file.readText())
             val image = InitialImageCatalog.parse(json.getString("image")).single()
             var phase = SetupPhase.valueOf(json.getString("phase"))
             if (phase in setOf(SetupPhase.DOWNLOADING, SetupPhase.IMPORTING, SetupPhase.VERIFYING, SetupPhase.INSTALLING)) phase = SetupPhase.PAUSED
-            if (phase == SetupPhase.COMPLETE && !File(context.dataDir, "omarchy").isDirectory) phase = SetupPhase.IDLE
+            if (phase == SetupPhase.COMPLETE && !File(context.dataDir, "omarchy").isDirectory) return
             mutable.value = DesktopSetupState(phase, image, json.optLong("downloaded").coerceIn(0, image.bytes),
                 if (phase == SetupPhase.PAUSED) context.getString(R.string.omarchy_setup_interrupted) else json.optString("message"),
                 importUri = json.optString("importUri").takeIf { it.startsWith("content://") && it.length <= 16 * 1024 })
+                .recheckDownload(context)
         } catch (_: Exception) { mutable.value = DesktopSetupState(message = context.getString(R.string.omarchy_setup_state_unavailable)) }
     }
-    @Synchronized fun update(context: Context, next: DesktopSetupState, persist: Boolean = true) {
+    private fun DesktopSetupState.recheckDownload(context: Context) = recheckDownload { image ->
+        ResumableImageDownloader(mirrorStore = DownloadMirrorStore(context))
+            .partialBytes(image, File(directory(context), "downloads"))
+    }
+    @Synchronized fun refreshCheckpoint(context: Context) {
+        mutable.value = mutable.value.recheckDownload(context)
+    }
+    @Synchronized fun update(context: Context, requested: DesktopSetupState, persist: Boolean = true) {
+        val next = requested.recheckDownload(context)
         mutable.value = next
         val now = android.os.SystemClock.elapsedRealtime()
         if (!persist || (next.phase == SetupPhase.DOWNLOADING && now - lastSaved < 1000)) return

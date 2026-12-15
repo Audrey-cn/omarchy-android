@@ -28,8 +28,8 @@ class DownloadMirrorStore(private val preferences: SharedPreferences) {
         }
     }
 
-    fun expandUrls(urls: List<String>): List<String> {
-        val prefixes = when (mode) {
+    fun expandUrls(urls: List<String>, route: Mode = mode): List<String> {
+        val prefixes = when (route) {
             Mode.DIRECT -> return urls.toList()
             Mode.ACCEL -> listOf("https://gh-proxy.com/", "https://ghfast.top/")
             Mode.CUSTOM -> listOf(customPrefix)

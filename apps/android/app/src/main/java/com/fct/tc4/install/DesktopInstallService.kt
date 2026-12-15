@@ -140,9 +140,14 @@ class DesktopInstallService : Service() {
         val downloads = File(root, "downloads")
         val installer = InitialDesktopInstaller(this)
         var downloadSource = ""
+        var speedBaseline = 0L
+        var started = SystemClock.elapsedRealtime()
         val downloader = installer.createDownloader(onSource = { index, total ->
             downloadSource = getString(R.string.omarchy_setup_source, index, total)
-            publish(InitialDesktopState.state.value.copy(message = getString(R.string.omarchy_setup_connecting, downloadSource)))
+            // A new route may require a full response. Do not carry the old speed or ETA over.
+            speedBaseline = -1L
+            publish(InitialDesktopState.state.value.copy(
+                message = getString(R.string.omarchy_setup_connecting, downloadSource), bytesPerSecond = 0))
         })
         val imports = InitialImageImportCache(File(root, "imports"))
         val importUri = localUri ?: previous.importUri?.takeIf { previous.image == spec }?.let(Uri::parse)
@@ -165,17 +170,20 @@ class DesktopInstallService : Service() {
             cleanCompletedCache(spec, downloads, imports)
             return
         }
-        val started = SystemClock.elapsedRealtime()
         var lastNotice = 0L
         val progress: (Long, Long) -> Unit = { count, _ ->
-            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1)
-            val speed = ((count - offset).coerceAtLeast(0) * 1000 / elapsed)
+            val now = SystemClock.elapsedRealtime()
+            if (speedBaseline < 0 || count <= speedBaseline) {
+                speedBaseline = count
+                started = now
+            }
+            val elapsed = now - started
+            val speed = if (elapsed > 0 && count < spec.bytes) (count - speedBaseline) * 1000 / elapsed else 0L
             val state = DesktopSetupState(if (offline) SetupPhase.IMPORTING else SetupPhase.DOWNLOADING,
                 spec, count, if (count == spec.bytes) getString(R.string.omarchy_setup_verifying_image) else if (offline) getString(R.string.omarchy_setup_reading_local) else downloadSource, speed, importUri?.toString())
             synchronized(controlLock) {
                 if (!foregroundTimedOut.get()) {
                     InitialDesktopState.update(this, state)
-                    val now = SystemClock.elapsedRealtime()
                     if (now - lastNotice > 1000) { notify(state); lastNotice = now }
                 }
             }
@@ -194,7 +202,9 @@ class DesktopInstallService : Service() {
                         it is java.net.SocketException || it is java.net.SocketTimeoutException || it is java.net.UnknownHostException || it is RetryableImageResponse
                     }
                     if (!networkError || attempts++ >= 2 || pause.get()) throw e
-                    publish(InitialDesktopState.state.value.copy(message = getString(R.string.omarchy_setup_network_retry)))
+                    publish(InitialDesktopState.state.value.copy(
+                        message = getString(R.string.omarchy_setup_network_retry), bytesPerSecond = 0,
+                        downloaded = downloader.partialBytes(spec, downloads)))
                     val retryDelay = (e as? RetryableImageResponse)?.retryAfterSeconds?.coerceIn(1, 5) ?: 3L
                     repeat((retryDelay * 10).toInt()) { if (!pause.get()) Thread.sleep(100) }
                 }
@@ -245,7 +255,7 @@ class DesktopInstallService : Service() {
         // Preserve its PAUSED checkpoint instead of advertising an active transfer.
         if (foregroundTimedOut.get() && state.phase !in setOf(SetupPhase.COMPLETE, SetupPhase.FAILED)) return@synchronized
         InitialDesktopState.update(this, state)
-        if (!foregroundTimedOut.get()) notify(state)
+        if (!foregroundTimedOut.get()) notify(InitialDesktopState.state.value)
     }
     private fun notify(state: DesktopSetupState) { getSystemService(NotificationManager::class.java).notify(NOTICE, notification(state)) }
     private fun notification(state: DesktopSetupState): Notification {

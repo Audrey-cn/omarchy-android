@@ -12,6 +12,17 @@ class InitialImageCatalogTest {
         assertFalse(InitialImageCatalog.compatible(list[0], 63))
         assertEquals(list, InitialImageCatalog.parse(InitialImageCatalog.encode(list)))
     }
+    @Test fun offlineImagesSurviveOldCachesAndNewPublicationsWithoutDuplicateIds() {
+        val current = InitialImageCatalog.parse("""{"schemaVersion":1,"images":[$entry]}""").single()
+        val older = current.copy(id = "previous")
+        val newer = current.copy(id = "newer")
+        val refreshed = current.copy(name = "Updated metadata")
+        val bundled = listOf(current, older)
+        assertEquals(bundled, InitialImageRepository.withBundled(emptyList(), bundled))
+        assertEquals(bundled, InitialImageRepository.withBundled(listOf(older), bundled))
+        assertEquals(listOf(newer, refreshed, older),
+            InitialImageRepository.withBundled(listOf(newer, refreshed), bundled))
+    }
     @Test fun duplicateKeysInvalidSourcesAndOversizedCatalogAreRejected() {
         for (invalid in listOf(
             """{"schemaVersion":1,"schemaVersion":1,"images":[$entry]}""",

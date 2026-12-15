@@ -13,10 +13,20 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 object InitialImageRepository {
     fun available(context: Context): List<ImageSpec> {
         val cache = File(InitialDesktopState.directory(context), "catalog.json")
-        if (cache.isFile && !Files.isSymbolicLink(cache.toPath()) && cache.length() <= InitialImageCatalog.MAX_BYTES) {
-            try { return InitialImageCatalog.parse(cache.readText()) } catch (_: Exception) { /* bundled fallback */ }
-        }
-        return context.assets.open("initial-images.json").bufferedReader().use { InitialImageCatalog.parse(it.readText()) }
+        val cached = if (cache.isFile && !Files.isSymbolicLink(cache.toPath()) && cache.length() <= InitialImageCatalog.MAX_BYTES) {
+            try { InitialImageCatalog.parse(cache.readText()) } catch (_: Exception) { emptyList() }
+        } else emptyList()
+        return withBundled(cached, bundled(context))
+    }
+    private fun bundled(context: Context) = context.assets.open("initial-images.json").bufferedReader()
+        .use { InitialImageCatalog.parse(it.readText()) }
+
+    internal fun withBundled(catalog: List<ImageSpec>, bundled: List<ImageSpec>): List<ImageSpec> {
+        // After an APK upgrade a cache containing only legacy entries must not hide the
+        // new default. A new publication still takes priority over bundled choices.
+        val legacyIds = bundled.drop(1).map { it.id }
+        val preferred = if (catalog.all { it.id in legacyIds }) bundled.take(1) else emptyList()
+        return (preferred + catalog + bundled).distinctBy { it.id }
     }
     fun refresh(context: Context): List<ImageSpec> {
         val (bytes, catalog) = try {
@@ -32,7 +42,7 @@ object InitialImageRepository {
         val temp = File(target.parentFile, "catalog.json.tmp")
         check(!Files.isSymbolicLink(target.toPath()) && !Files.isSymbolicLink(temp.toPath()))
         temp.writeBytes(bytes); Files.move(temp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        return catalog
+        return withBundled(catalog, bundled(context))
     }
     private fun fetch(address: String, accept: String): ByteArray {
         var url = URL(address)

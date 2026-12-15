@@ -82,6 +82,28 @@ class DownloadMirrorTransferTest {
     }
 
     @Test
+    fun interruptedAndFailedStatesUseCheckpointsInsteadOfSampledCounters() {
+        val directory = temporary.newFolder()
+        val downloader = ResumableImageDownloader(connectionFactory = { uri -> resumableResponse(uri) })
+        var offset = 0L
+        assertNull(downloader.download(spec, directory, { offset > 0 }) { count, _ -> offset = count })
+        val interrupted = DesktopSetupState(SetupPhase.PAUSED, spec, 0)
+        fun restored(state: DesktopSetupState) = state.recheckDownload { downloader.partialBytes(it, directory) }
+        assertEquals(offset, restored(interrupted).downloaded)
+        val failedImport = DesktopSetupState(SetupPhase.FAILED, spec, spec.bytes, importUri = "content://provider/invalid")
+        val retry = restored(failedImport)
+        assertNull(retry.importUri)
+        assertEquals(offset, retry.downloaded)
+        downloader.cancel(spec, directory)
+        val failed = DesktopSetupState(SetupPhase.FAILED, spec, spec.bytes)
+        assertEquals(0L, restored(failed).downloaded)
+        val offline = interrupted.copy(importUri = "content://provider/archive", downloaded = 10)
+        assertEquals(offline, restored(offline))
+        val active = interrupted.copy(phase = SetupPhase.DOWNLOADING, downloaded = 42)
+        assertEquals(active, restored(active))
+    }
+
+    @Test
     fun transientReadFailuresRetryTheSameSourceFromTheLatestCheckpoint() {
         val connections = mutableListOf<HttpURLConnection>()
         val selected = mutableListOf<Pair<Int, Int>>()
@@ -94,6 +116,45 @@ class DownloadMirrorTransferTest {
         assertEquals(listOf(null, "\"image\"", "\"image\""), connections.map { it.getRequestProperty("If-Range") })
         assertTrue(connections.all { it.url.toString() == official })
         assertEquals(listOf(1 to 1), selected)
+    }
+
+    @Test
+    fun routeChangeTriesNewMirrorsButKeepsOfficialCheckpointForOfficialOnly() {
+        val store = DownloadMirrorStore(inMemoryMirrorPreferences())
+        val directory = temporary.newFolder()
+        val connections = mutableListOf<HttpURLConnection>()
+        fun downloader() = ResumableImageDownloader(mirrorStore = store, connectionFactory = { uri ->
+            (if (uri.host == "github.com") resumableResponse(uri)
+            else response(uri, byteArrayOf())).also { connections += it }
+        })
+        var offset = 0L
+        assertNull(downloader().download(spec, directory, { offset > 0 }) { count, _ -> offset = count })
+        store.set(DownloadMirrorStore.Mode.ACCEL)
+        assertEquals(offset, downloader().partialBytes(spec, directory))
+        assertEquals(0L, downloader().partialBytes(spec.copy(sourceSha = "b".repeat(40)), directory))
+        assertArrayEquals(image, downloader().download(spec, directory)!!.readBytes())
+        assertEquals(listOf("github.com", "gh-proxy.com", "ghfast.top", "github.com"), connections.map { it.url.host })
+        assertEquals(listOf(null, null, null, "bytes=$offset-"), connections.map { it.getRequestProperty("Range") })
+        assertEquals(listOf(null, null, null, "\"image\""), connections.map { it.getRequestProperty("If-Range") })
+    }
+
+    @Test
+    fun interruptedMirrorCanBeReselectedAfterUnreachableDirectRoute() {
+        val store = DownloadMirrorStore(inMemoryMirrorPreferences()).apply { set(DownloadMirrorStore.Mode.ACCEL) }
+        val directory = temporary.newFolder()
+        val connections = mutableListOf<HttpURLConnection>()
+        fun downloader() = ResumableImageDownloader(mirrorStore = store, connectionFactory = { uri ->
+            if (uri.host == "github.com") throw IOException("Offline")
+            resumableResponse(uri).also { connections += it }
+        })
+        var offset = 0L
+        assertNull(downloader().download(spec, directory, { offset > 0 }) { count, _ -> offset = count })
+        store.set(DownloadMirrorStore.Mode.DIRECT)
+        assertThrows(IOException::class.java) { downloader().download(spec, directory) }
+        store.set(DownloadMirrorStore.Mode.ACCEL)
+        assertEquals(offset, downloader().partialBytes(spec, directory))
+        assertArrayEquals(image, downloader().download(spec, directory)!!.readBytes())
+        assertEquals(listOf(null, "bytes=$offset-"), connections.map { it.getRequestProperty("Range") })
     }
 
     @Test
