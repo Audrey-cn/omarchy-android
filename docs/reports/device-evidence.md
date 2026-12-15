@@ -8,32 +8,47 @@
 
 [Machine-readable results and screenshot hashes / 脱敏记录与截图摘要](evidence/note12turbo-20261215.json)
 
-**The release APK opened and the installer found the current image.** The in-app download did not complete during this run. The separate transfer of an offline archive stalled before import. Desktop startup remains unverified on this phone.
+**Offline install and first desktop launch succeeded.** Sway, Waybar and the app grid appeared. The first workspace had a black background. Alacritty did not stay open, so we could not check the installed version in a terminal. The in-app download did not complete.
 
-**已验证正式 APK 安装、首次打开和镜像目录刷新。** 应用内下载未完成。另行传输离线镜像时，无线调试连接失去响应。本机还没有验证到桌面启动。
+**离线导入成功，首次启动进入 Sway，能看到顶栏，也能打开应用网格并搜索。** 首屏背景为黑色。Alacritty 未能保持打开，未在终端内读到组件版本。这次应用内下载未完成。
 
 | Step / 步骤 | Observed / 实际结果 |
 | --- | --- |
-| APK | The release app was absent for the test user. The first installation request was rejected by Android. After on-device confirmation, Android reported `com.omarchy.android`, version code `105`. The app opened its installer. <br>当前用户下未安装该 App。首次安装请求被系统拒绝，经手机端确认后，系统显示版本码 105，应用进入初装页。 |
+| APK | The release app was absent for the test user. The first installation request was rejected by Android. After on-device confirmation, Android reported `com.omarchy.android`, version code `105`. The app opened its installer. <br>测试开始前，当前用户未安装该 App。首次安装请求被系统拒绝，经手机端确认后，系统显示版本码 105，应用进入初装页。 |
 | Catalog / 目录 | The first screen listed `e55030353df6` (999.75 MB). After refreshing, it listed `6c8d51b24f4c` (933.71 MB). <br>首次显示的是随包镜像。刷新后出现较新的镜像，离线导入时也要选对 ID。 |
 | In-app download / 应用内下载 | The UI showed 586.56 KB of 933.71 MB (source 1 of 3), then 0 B while connecting (1 of 1), then the initial prompt. The observed attempt did not complete. The cause and any retained partial data are unknown. <br>界面从 586.56 KB（来源 1/3）变为正在连接和 0 B（来源 1/1），随后回到初始选择提示。这次未完成下载，无法据此推断原因或判断已下载的部分是否保留。 |
-| Offline transfer / 离线传输 | The [official archive](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-6c8d51b24f4c) matched the published size and SHA-256 on the computer. The wireless debugging connection stopped responding before we could verify the copy on the phone. The app never started the import. <br>电脑上的官方镜像大小和 SHA-256 均匹配。无线调试无响应，手机端副本尚未校验，未在 App 内发起导入。 |
+| Local import / 离线导入 | After wireless transfer stalled, the first 733,609,984 bytes on the phone matched the archive. We completed the file over USB. The 933,708,481-byte archive matched the published SHA-256 on both devices. The local file picker led to unpacking and then “Desktop installed.” <br>无线传输中断后，已传部分校验一致。USB 补齐后，电脑和手机上的完整镜像均通过官方 SHA-256 校验。从系统文件选择器导入后看到「正在解压和配置桌面」，随后显示「桌面已安装」。 |
+| First launch / 首次启动 | Completed all four onboarding steps at the default scale without granting optional permissions. Android reported PRoot, Sway and Waybar processes under the app UID. The first workspace showed a black background. <br>保留默认缩放完成四步引导，未授予可选权限。应用所属进程中可见 PRoot、Sway 和 Waybar。首次进入桌面时可见工作区、顶栏和黑色背景。 |
+| Input / 输入 | Double-tapped the edge handle and chose **Apps** on the floating keyboard. Entering `alacritty` via Android input filtered the grid to one item. <br>双击贴边手柄调出悬浮键盘，点「应用」打开网格。通过 Android 输入 `alacritty`，只剩一个搜索结果。 |
+| Terminal / 终端 | Neither the floating keyboard’s **Terminal** button nor the grid launched a usable window. After pressing Enter on the search result, `alacritty` appeared in the first process sample and was absent from the next 11. Sway remained in all 12. No exit code was captured. <br>从悬浮键盘和应用网格两处启动均未得到可用窗口。网格中按回车后，第一次进程采样有 `alacritty`，随后 11 次未见，12 次均有 Sway。未取得退出码，原因待查。 |
 
-<a href="evidence/note12turbo-installer-20261215.png"><img src="evidence/note12turbo-installer-20261215.png" alt="Redmi Note 12 Turbo installation screen after catalog refresh / 刷新目录后的安装页" width="290"></a>
+### First boot / 首次启动
 
-The screenshots show the app area. They omit Android system bars where present. The installer selection is a snapshot of the interface, not proof of which transport delivered an archive.
+<a href="evidence/note12turbo-apps-20261215.png"><img src="evidence/note12turbo-apps-20261215.png" alt="Default app grid open in Sway / 默认桌面打开应用网格" width="820"></a>
+
+[First workspace before opening the grid / 打开网格前的黑色背景与顶栏](evidence/note12turbo-desktop-20261215.png) · [Wallpaper files in this image / 镜像中的壁纸文件](initial-desktop-20261215.md#wallpaper)
+
+<details>
+<summary>Installer before and after local import / 离线导入前后的安装页</summary>
+
+<a href="evidence/note12turbo-installer-20261215.png"><img src="evidence/note12turbo-installer-20261215.png" alt="Catalog after refresh / 刷新后的安装页" width="260"></a> <a href="evidence/note12turbo-installed-20261215.png"><img src="evidence/note12turbo-installed-20261215.png" alt="Installed desktop and launch button / 桌面已安装和启动按钮" width="260"></a>
+
+</details>
+
+Screenshots show only the app area. The installer’s route selection describes the UI at capture time. The successful import used a local archive.
 
 截图只取应用区域，避开安卓系统栏。安装页上的线路选项只表示截图时的界面状态。镜像如何送达以表中的记录为准。
 
 ### Recheck / 怎样复核
 
-1. Follow the [first-install steps](../initial-install.md#english) on a device with an empty app environment. Leave existing guests intact. / 在无已有桌面的测试环境按[首次安装指南](../initial-install.md#新用户首次安装)操作。保留已有环境。
+1. Follow the [first-install steps](../initial-install.md#english) on a device with an empty app environment. Leave existing guests intact. / 在尚未安装桌面的测试环境按[首次安装指南](../initial-install.md#新用户首次安装)操作。保留已有环境。
 2. Compare the selected ID and the [official archive checksum](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-6c8d51b24f4c). Record in-app download and local import separately. / 核对镜像 ID 和官方校验值。在线下载与离线导入分别记录。
-3. Check for a usable Sway desktop, then try `cat /etc/os-release`, `omarchy-component-update status --json` and `command -v omarchy-pocket-server` in the Ubuntu terminal. / 看到 Sway 桌面后，在 Ubuntu 终端分别检查系统版本、组件状态和启动器路径。这些检查不会开启远程访问。
+3. If a terminal opens in Sway, try `cat /etc/os-release`, `omarchy-component-update status --json` and `command -v omarchy-pocket-server` in the Ubuntu terminal. / 若能打开终端，再分别检查系统版本、组件状态和启动器路径。这些检查不会开启远程访问。
+4. If Alacritty closes, try the grid and inspect only the new lines in `/tmp/omarchy-app-grid.log` inside Ubuntu. The [app grid](https://github.com/Audrey-cn/omarchy-android/blob/6c8d51b24f4c657328692d0fad7cb21090bf23a3/core/bin/omarchy-app-grid#L264-L280) tries to save process output there. Remove private data before sharing. / 如果终端随即消失，可从应用网格重现，在 Ubuntu 内检查该日志新增的几行。先脱敏再分享。
 
-The [52-file comparison](initial-desktop-20261215.md#english) was run against the published archives. A separate [lock-screen test](../always-on-home-server.md#lock-screen-test) is needed for remote access. This run did not test the upgrade to desktop 1.0.30, SSH, VNC authentication or input, reconnection while locked, overnight uptime or power.
+This run did not reach a shell prompt. The [52-file comparison](initial-desktop-20261215.md#english) was run against the published archives. A separate [lock-screen test](../always-on-home-server.md#lock-screen-test) is needed for remote access. This run did not test the upgrade to desktop 1.0.30, SSH, VNC authentication or input, reconnection while locked, overnight uptime or power.
 
-[52 个文件的比对](initial-desktop-20261215.md)使用公开发布物。本轮没有测试桌面组件升级至 1.0.30、SSH、VNC 登录和远程输入、[锁屏重连](../always-on-home-server.md#锁屏重连测试)、整夜在线或插座功耗。
+本机未进入终端提示符。[52 个文件的比对](initial-desktop-20261215.md)使用公开发布物。本轮没有测试桌面组件升级至 1.0.30、SSH、VNC 登录和远程输入、[锁屏重连](../always-on-home-server.md#锁屏重连测试)、整夜在线或插座功耗。
 
 ## Device evidence by build · 按版本查真机记录
 

@@ -5,6 +5,11 @@
   "matched_files": 52,
   "launcher_link": "/usr/lib/omarchy-android/desktop/bin/omarchy-pocket-server",
   "launcher_sha256": "279b21686de93c06d052f9117d03f4dd221858ffc5dacf31ba9205d7404fb3e2",
+  "image_tokyo_night": {
+    "preview": true,
+    "background_entries": 0,
+    "cached_png": false
+  },
   "update_comparison": {
     "package": "1.0.30",
     "source_commit": "9389d742b0d7e828b064c0b9ec90764cc282198b",

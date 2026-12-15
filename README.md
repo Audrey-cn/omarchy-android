@@ -151,7 +151,7 @@ flowchart TD
 
 | Device | Test conditions | Observations |
 | --- | --- | --- |
-| **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · release APK v1.0.5 | The APK opened and the catalog refreshed to `6c8d51b24f4c`. In-app download was incomplete. Offline import and first desktop launch remain unverified. |
+| **Redmi Note 12 Turbo** | Android 15 · HyperOS 3 · ARM64 · release APK v1.0.5 | [Offline import and first launch](docs/reports/device-evidence.md) with `6c8d51b24f4c` reached Sway. App search worked. Black background, no usable Alacritty window. In-app download incomplete. |
 | **Redmi K90 Pro Max** | Android 17 · rootless · [v1.0.4 → v1.0.5](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) with desktop component 1.0.30 | In-place upgrade, moving windows and switching workspaces from the floating keyboard, and Waybar updates. The earlier SSH test is separate. |
 | **Redmi K20 Pro** | [Earlier installation](docs/reports/online-installer-k20-20261123.md) and [component maintenance](docs/reports/update-maintenance-k20-20261124.md#L39-L43) | An isolated acceptance app completed offline import and a full resume via a temporary proxy. All 13 file hashes matched after upgrading test builds 62 → 72. Root chroot was tested separately. |
 

@@ -12,6 +12,8 @@ except ImportError:
     import zstandard as zstd
 
 ROOT = 'usr/lib/omarchy-android/desktop/'
+THEME = 'root/.local/share/omarchy/themes/tokyo-night/'
+CACHED_BG = 'root/.local/state/omarchy/current/background.png'
 PKG = 'omarchy-android-desktop'
 LAUNCHER = 'omarchy-pocket-server'
 SOURCE = '6c8d51b24f4c657328692d0fad7cb21090bf23a3'
@@ -49,10 +51,17 @@ def read_deb(path):
 
 def inspect(stream, mode, expected_version, source=SOURCE):
     hashes = {}
+    wallpaper = {'preview': False, 'background_entries': 0, 'cached_png': False}
     manifest = status = target = None
     with tarfile.open(fileobj=stream, mode=mode) as archive:
         for entry in archive:
             path = entry.name.removeprefix('./')
+            if path == THEME + 'preview.png' and entry.isfile():
+                wallpaper['preview'] = True
+            if path.startswith(THEME + 'backgrounds/') and not entry.isdir():
+                wallpaper['background_entries'] += 1
+            if path == CACHED_BG:
+                wallpaper['cached_png'] = True
             if path == 'usr/local/bin/' + LAUNCHER and entry.issym():
                 target = entry.linkname
             if not entry.isfile():
@@ -75,7 +84,7 @@ def inspect(stream, mode, expected_version, source=SOURCE):
         stanza = next(s for s in status.split('\n\n') if s.startswith('Package: ' + PKG + '\n'))
         require('Status: install ok installed' in stanza.splitlines(), 'Desktop unavailable')
         require('Version: ' + expected_version in stanza.splitlines(), 'dpkg version mismatch')
-    return hashes, status is not None, target
+    return hashes, status is not None, target, wallpaper
 
 
 def main():
@@ -89,16 +98,17 @@ def main():
     if args.update:
         check_digest(args.update, UPDATE_SHA)
     with zstd.open(args.rootfs, 'rb') as stream:
-        image, dpkg, target = inspect(stream, 'r|', '1.0.0')
+        image, dpkg, target, wallpaper = inspect(stream, 'r|', '1.0.0')
     require(dpkg, 'No dpkg status')
     require(target == '/' + ROOT + 'bin/' + LAUNCHER, 'Unexpected launcher link')
-    separate, _, _ = inspect(read_deb(args.deb), 'r:gz', '1.0.28')
+    separate, _, _, _ = inspect(read_deb(args.deb), 'r:gz', '1.0.28')
     require(image == separate, 'The two sets of desktop files differ')
     result = dict(image_package='1.0.0', release_package='1.0.28',
                   source_commit=SOURCE, matched_files=len(image),
                   launcher_link=target, launcher_sha256=image['bin/' + LAUNCHER])
+    result['image_tokyo_night'] = wallpaper
     if args.update:
-        update, _, _ = inspect(read_deb(args.update), 'r:gz', '1.0.30', UPDATE_SOURCE)
+        update, _, _, _ = inspect(read_deb(args.update), 'r:gz', '1.0.30', UPDATE_SOURCE)
         result['update_comparison'] = {
             'package': '1.0.30',
             'source_commit': UPDATE_SOURCE,

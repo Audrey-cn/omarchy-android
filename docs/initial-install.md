@@ -18,7 +18,9 @@
 | [在线镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | 本次核对的条目是 [`desktop-ubuntu24-6c8d51b24f4c`](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-6c8d51b24f4c)，要求 `arm64-v8a` 和 APK 版本代码至少 64。目录可能更新，下载前核对所选 ID。 |
 | [桌面组件 desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30) | 在 Ubuntu 桌面内单独更新。APK 版本、镜像 ID 和已装组件版本各自独立。 |
 
-[真机记录与配图](reports/device-evidence.md)涵盖不同轮次。v1.0.5 发布记录覆盖 Redmi K90 Pro Max（Android 17，免 Root）从 v1.0.4 覆盖升级，以及配合桌面 1.0.30 的键盘工作区切换。此记录只验证了升级路径。旧版 K20 的首次安装结果见[历史验收](#历史验收)。
+[真机记录与配图](reports/device-evidence.md)涵盖不同轮次。v1.0.5 发布记录覆盖 Redmi K90 Pro Max（Android 17，免 Root）从 v1.0.4 覆盖升级，以及配合桌面 1.0.30 的键盘工作区切换。该轮测试只覆盖升级。旧版 K20 的首次安装结果见[历史验收](#历史验收)。
+
+**Redmi Note 12 Turbo · Android 15**　[本次全新安装](reports/device-evidence.md)通过本地导入 `6c8d51b24f4c` 进入 Sway。背景为黑色时，双击边缘手柄调出悬浮键盘，点「应用」检查网格能否打开。本机可搜索应用，但 Alacritty 未能保持打开。遇到同样现象，先记录机型、版本和启动方式，不要清除应用数据。
 
 ## 新用户首次安装
 
@@ -76,6 +78,8 @@
 ## English
 
 [Device records and screenshots](reports/device-evidence.md) cover separate runs. Versions checked on 2026-12-15. Compare the APK’s SHA-256 with the [v1.0.5 release notes](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5) before installation.
+
+**Redmi Note 12 Turbo · Android 15**　[Local import](reports/device-evidence.md) of `6c8d51b24f4c` reached Sway with a black background. To check the session, double-tap the edge handle and tap **Apps**. Search worked on this phone, but Alacritty did not stay open. Record the device, versions and launch method if this recurs. Leave app data intact.
 
 ### First launch on an unrooted phone
 

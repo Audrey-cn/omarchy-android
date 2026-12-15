@@ -52,11 +52,83 @@
     "expected_bytes": 933708481,
     "expected_sha256": "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c",
     "host_sha256_verified": true,
-    "phone_sha256_verified": false,
-    "import_started": false,
-    "desktop_observed": false
+    "phone_sha256_verified": true,
+    "import_started": true,
+    "desktop_observed": true,
+    "transport": "Wireless ADB transfer interrupted. Verified the existing prefix, finished the file over USB and checked the full SHA-256 before local import.",
+    "verified_prefix_bytes": 733609984,
+    "verified_phone_bytes": 933708481,
+    "local_import_result": "Desktop installed",
+    "onboarding_steps_completed": 4,
+    "optional_permissions_granted_in_onboarding": false
+  },
+  "runtime": {
+    "mode": "bundled PRoot",
+    "sway_observed": true,
+    "waybar_observed": true,
+    "swaybg_observed_at_first_process_check": false,
+    "first_workspace_background": "black",
+    "app_grid_opened": true,
+    "input": "Android input text in the app grid filtered the list to Alacritty.",
+    "terminal": {
+      "launch_paths": [
+        "floating keyboard terminal button",
+        "app grid search then Enter"
+      ],
+      "usable_window_observed": false,
+      "app_grid_launch_probe": {
+        "source": "ps -A -o UID,NAME filtered to the app UID and exact process name, starting after Enter",
+        "interval_note": "0.3 s sleep between probes plus command overhead",
+        "alacritty_present": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sway_present": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "exit_status": null,
+      "cause": null,
+      "guest_commands_verified": []
+    }
   },
   "screenshots": {
+    "note12turbo-apps-20261215.png": {
+      "width": 2400,
+      "height": 1080,
+      "sha256": "78f94831dc9d1bf82d3bc9226070b357f88741126296d64fd5e263ae2fb81c09"
+    },
+    "note12turbo-desktop-20261215.png": {
+      "width": 2400,
+      "height": 1080,
+      "sha256": "723fd23f929c6f12c2ad8ab63c2058abd9fb303b59b46f50cd2f3789a0cbadd3"
+    },
+    "note12turbo-installed-20261215.png": {
+      "width": 1080,
+      "height": 2245,
+      "sha256": "45ad163f46d3461700838da218efec4f31cdd0ba935650e6a86cb17d9b126501"
+    },
     "note12turbo-installer-20261215.png": {
       "width": 1080,
       "height": 2245,

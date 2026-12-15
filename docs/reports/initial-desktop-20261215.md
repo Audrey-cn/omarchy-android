@@ -33,6 +33,12 @@ command -v omarchy-pocket-server
 
 [桌面更新流程](../component-updates.md)需要另行在设备上执行。此处未验证升级是否成功、用户设置是否保留或能否回退。
 
+## Wallpaper
+
+[这次首次启动](device-evidence.md#first-boot--首次启动)显示黑色背景。核对镜像时，`/root/.local/share/omarchy/themes/tokyo-night/` 下有 `preview.png`，但 `backgrounds/` 下没有文件，也没有预先生成的 `/root/.local/state/omarchy/current/background.png`。[主题引擎](https://github.com/Audrey-cn/omarchy-android/blob/6c8d51b24f4c657328692d0fad7cb21090bf23a3/core/bin/omarchy-theme-engine.py#L601-L623)会查找壁纸来源，并在缓存图片存在时启动 `swaybg`。这是可能的解释，尚未在手机上验证因果关系。
+
+The [first workspace](device-evidence.md#first-boot--首次启动) had a black background. The image contains a Tokyo Night preview, zero wallpaper files under that theme’s `backgrounds/` directory, and no cached `background.png` at the path above. The theme engine checks for that PNG before starting `swaybg`. This is a lead for investigation. We have not established the cause on the device.
+
 ## English
 
 For this image, the installed package version recorded in dpkg and the desktop manifest is **1.0.0**. The standalone **1.0.28** package shares its source commit. The image build pins an initial version of 1.0.0. We recomputed SHA-256 for all **52 files** listed in each desktop manifest. The same paths and hashes matched across both artifacts, including the Pocket Server launcher. Package metadata differs. This offline check covers the shipped files only. See the [device records](device-evidence.md) for tests on phones.
@@ -63,6 +69,11 @@ python3 scripts/verify_initial_desktop.py \
   "matched_files": 52,
   "launcher_link": "/usr/lib/omarchy-android/desktop/bin/omarchy-pocket-server",
   "launcher_sha256": "279b21686de93c06d052f9117d03f4dd221858ffc5dacf31ba9205d7404fb3e2",
+  "image_tokyo_night": {
+    "preview": true,
+    "background_entries": 0,
+    "cached_png": false
+  },
   "update_comparison": {
     "package": "1.0.30",
     "source_commit": "9389d742b0d7e828b064c0b9ec90764cc282198b",
