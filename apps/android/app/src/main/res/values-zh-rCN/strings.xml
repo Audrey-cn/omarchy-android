@@ -473,6 +473,7 @@
     <string name="omarchy_setup_existing_desktop">检测到已有桌面，为保护数据已停止首次安装。</string>
     <string name="omarchy_setup_incomplete">下载或安装未完成。请重试、切换线路或选择本地镜像。</string>
     <string name="omarchy_setup_paused">已暂停，可在此继续或稍后返回。</string>
+    <string name="omarchy_setup_paused_restart">已暂停。当前线路没有可续传的进度，重试将从头下载。</string>
     <string name="omarchy_setup_source">镜像来源 %1$d / %2$d</string>
     <string name="omarchy_setup_connecting">%1$s · 正在连接…</string>
     <string name="omarchy_setup_checking_progress">正在检查此前安装进度…</string>

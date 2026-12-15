@@ -25,9 +25,17 @@ class InitialDownloadUiTests(unittest.TestCase):
 
     def test_restored_paused_and_failed_states_recheck_the_download_cache(self):
         source = (JAVA / "install/InitialDesktopState.kt").read_text()
-        for function in ("fun load(", "fun update("):
+        for function in ("fun load(", "fun update(", "fun refreshCheckpoint("):
             body = source.split(function, 1)[1].split("@Synchronized", 1)[0]
             self.assertIn("recheckDownload", body)
+        self.assertIn("recheckDownload(context, restored = true)", source)
+        activity = (JAVA / "ui/page/DesktopSetupActivity.kt").read_text()
+        self.assertIn("stopped && state.needsDownloadRestart -> R.string.omarchy_setup_restart", activity)
+        for locale in ("values", "values-zh-rCN", "values-zh-rTW"):
+            resources = ET.parse(MAIN / "res" / locale / "strings.xml")
+            restart = resources.findtext("string[@name='omarchy_setup_paused_restart']")
+            self.assertTrue(restart, locale)
+            self.assertNotEqual(restart, resources.findtext("string[@name='omarchy_setup_paused']"))
 
     def test_import_uses_the_requested_image_across_activity_recreation(self):
         activity = (JAVA / "ui/page/DesktopSetupActivity.kt").read_text()

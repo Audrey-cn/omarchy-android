@@ -17,15 +17,30 @@ enum class SetupPhase { IDLE, DOWNLOADING, IMPORTING, PAUSED, VERIFYING, INSTALL
 data class DesktopSetupState(val phase: SetupPhase = SetupPhase.IDLE, val image: ImageSpec? = null,
     val downloaded: Long = 0, val message: String = "", val bytesPerSecond: Long = 0,
     val importUri: String? = null) {
+    internal val needsDownloadRestart: Boolean get() = downloaded == 0L && importUri == null
+
     // state.json is sampled while downloading. The checkpoint is authoritative after an
     // interruption, a route change, or a failed final hash that discarded the body.
-    internal inline fun recheckDownload(available: (ImageSpec) -> Long): DesktopSetupState {
+    internal inline fun recheckDownload(
+        text: (Int) -> String,
+        restored: Boolean = false,
+        available: (ImageSpec) -> Long
+    ): DesktopSetupState {
         if (image == null || (phase != SetupPhase.PAUSED && phase != SetupPhase.FAILED)) return this
         // A paused import can still reopen the document. A failed import must not trap
         // the retry button on an invalid URI or hide an earlier network checkpoint.
-        if (phase == SetupPhase.PAUSED && importUri != null) return this
+        if (phase == SetupPhase.PAUSED && importUri != null) {
+            return if (restored) copy(message = text(R.string.omarchy_setup_interrupted)) else this
+        }
         val bytes = try { available(image) } catch (_: java.io.IOException) { 0L }
-        return copy(downloaded = bytes, bytesPerSecond = 0, importUri = null)
+        val checked = copy(downloaded = bytes, bytesPerSecond = 0, importUri = null)
+        if (phase == SetupPhase.FAILED) return checked
+        // Changing the route can hide a checkpoint or make it available again.
+        return checked.copy(message = text(when {
+            checked.needsDownloadRestart -> R.string.omarchy_setup_paused_restart
+            restored -> R.string.omarchy_setup_interrupted
+            else -> R.string.omarchy_setup_paused
+        }))
     }
 }
 
@@ -52,15 +67,16 @@ object InitialDesktopState {
             if (phase in setOf(SetupPhase.DOWNLOADING, SetupPhase.IMPORTING, SetupPhase.VERIFYING, SetupPhase.INSTALLING)) phase = SetupPhase.PAUSED
             if (phase == SetupPhase.COMPLETE && !File(context.dataDir, "omarchy").isDirectory) return
             mutable.value = DesktopSetupState(phase, image, json.optLong("downloaded").coerceIn(0, image.bytes),
-                if (phase == SetupPhase.PAUSED) context.getString(R.string.omarchy_setup_interrupted) else json.optString("message"),
+                json.optString("message"),
                 importUri = json.optString("importUri").takeIf { it.startsWith("content://") && it.length <= 16 * 1024 })
-                .recheckDownload(context)
+                .recheckDownload(context, restored = true)
         } catch (_: Exception) { mutable.value = DesktopSetupState(message = context.getString(R.string.omarchy_setup_state_unavailable)) }
     }
-    private fun DesktopSetupState.recheckDownload(context: Context) = recheckDownload { image ->
-        ResumableImageDownloader(mirrorStore = DownloadMirrorStore(context))
-            .partialBytes(image, File(directory(context), "downloads"))
-    }
+    private fun DesktopSetupState.recheckDownload(context: Context, restored: Boolean = false) =
+        recheckDownload(context::getString, restored) { image ->
+            ResumableImageDownloader(mirrorStore = DownloadMirrorStore(context))
+                .partialBytes(image, File(directory(context), "downloads"))
+        }
     @Synchronized fun refreshCheckpoint(context: Context) {
         mutable.value = mutable.value.recheckDownload(context)
     }

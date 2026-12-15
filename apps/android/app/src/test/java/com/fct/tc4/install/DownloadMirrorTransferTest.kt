@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.fct.tc4.install
 
+import com.fct.tc4.R
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -10,6 +11,7 @@ import java.net.URI
 import java.security.MessageDigest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -82,13 +84,46 @@ class DownloadMirrorTransferTest {
     }
 
     @Test
+    fun pauseMessageTracksUsableBytesWhenSourceChanges() {
+        val paused = DesktopSetupState(SetupPhase.PAUSED, spec, 32_768L, "Resume here")
+        val empty = paused.recheckDownload(Int::toString) { 0L }
+        assertEquals(0L, empty.downloaded)
+        assertTrue(empty.needsDownloadRestart)
+        assertEquals(R.string.omarchy_setup_paused_restart.toString(), empty.message)
+        val restored = empty.recheckDownload(Int::toString) { 32_768L }
+        assertEquals(32_768L, restored.downloaded)
+        assertFalse(restored.needsDownloadRestart)
+        assertEquals(R.string.omarchy_setup_paused.toString(), restored.message)
+    }
+
+    @Test
+    fun reopeningUsesTheCurrentCheckpointAndPreservesImportAndFailureDetails() {
+        val paused = DesktopSetupState(SetupPhase.PAUSED, spec, 42L, "Old status")
+        fun reopen(state: DesktopSetupState, bytes: Long) =
+            state.recheckDownload(Int::toString, restored = true) { bytes }
+        val empty = reopen(paused, 0L)
+        assertEquals(R.string.omarchy_setup_paused_restart.toString(), empty.message)
+        val available = reopen(empty, 32_768L)
+        assertEquals(R.string.omarchy_setup_interrupted.toString(), available.message)
+        assertFalse(available.needsDownloadRestart)
+        val offline = paused.copy(downloaded = 0, importUri = "content://provider/archive")
+        val local = offline.recheckDownload(Int::toString, restored = true) { error("Unexpected network lookup") }
+        assertEquals(offline.importUri, local.importUri)
+        assertFalse(local.needsDownloadRestart)
+        assertEquals(R.string.omarchy_setup_interrupted.toString(), local.message)
+        val failure = paused.copy(phase = SetupPhase.FAILED, message = "Not enough space")
+        assertEquals(failure.message, reopen(failure, 0L).message)
+        assertEquals(failure.message, reopen(failure, 32_768L).message)
+    }
+
+    @Test
     fun interruptedAndFailedStatesUseCheckpointsInsteadOfSampledCounters() {
         val directory = temporary.newFolder()
         val downloader = ResumableImageDownloader(connectionFactory = { uri -> resumableResponse(uri) })
         var offset = 0L
         assertNull(downloader.download(spec, directory, { offset > 0 }) { count, _ -> offset = count })
         val interrupted = DesktopSetupState(SetupPhase.PAUSED, spec, 0)
-        fun restored(state: DesktopSetupState) = state.recheckDownload { downloader.partialBytes(it, directory) }
+        fun restored(state: DesktopSetupState) = state.recheckDownload(Int::toString) { downloader.partialBytes(it, directory) }
         assertEquals(offset, restored(interrupted).downloaded)
         val failedImport = DesktopSetupState(SetupPhase.FAILED, spec, spec.bytes, importUri = "content://provider/invalid")
         val retry = restored(failedImport)

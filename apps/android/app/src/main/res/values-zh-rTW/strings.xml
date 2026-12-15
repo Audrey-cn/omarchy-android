@@ -473,6 +473,7 @@
     <string name="omarchy_setup_existing_desktop">發現現有的桌面。為保護資料，已停止初始安裝。</string>
     <string name="omarchy_setup_incomplete">下載或安裝未完成。請重試、切換線路或選取本機映像。</string>
     <string name="omarchy_setup_paused">已暫停，可在此繼續或稍後返回。</string>
+    <string name="omarchy_setup_paused_restart">已暫停。目前的線路沒有可續傳的進度，重試將從頭下載。</string>
     <string name="omarchy_setup_source">映像來源 %1$d / %2$d</string>
     <string name="omarchy_setup_connecting">%1$s · 正在連線…</string>
     <string name="omarchy_setup_checking_progress">正在檢查先前的安裝進度…</string>

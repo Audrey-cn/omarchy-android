@@ -484,6 +484,7 @@
     <string name="omarchy_setup_existing_desktop">An existing desktop was found. Initial setup stopped to protect your data.</string>
     <string name="omarchy_setup_incomplete">Download or installation did not finish. Retry, change routes, or select a local image.</string>
     <string name="omarchy_setup_paused">Paused. Continue here or return later.</string>
+    <string name="omarchy_setup_paused_restart">Paused. No progress can be resumed on this route. Retrying here starts from the beginning.</string>
     <string name="omarchy_setup_source">Image source %1$d / %2$d</string>
     <string name="omarchy_setup_connecting">%1$s · Connecting…</string>
     <string name="omarchy_setup_checking_progress">Checking previous installation progress…</string>

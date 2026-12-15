@@ -449,7 +449,7 @@ class DesktopSetupActivity : AppCompatActivity() {
         start.setText(when {
             ready -> R.string.omarchy_setup_launch
             action == InitialDesktopAction.RECOVER -> R.string.omarchy_setup_recover
-            stopped && state.downloaded == 0L && state.importUri == null -> R.string.omarchy_setup_restart
+            stopped && state.needsDownloadRestart -> R.string.omarchy_setup_restart
             stopped -> R.string.omarchy_setup_resume
             else -> R.string.omarchy_setup_download_install
         })
