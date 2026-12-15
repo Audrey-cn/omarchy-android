@@ -49,3 +49,32 @@ class AndroidNativeAlignment(unittest.TestCase):
             with zipfile.ZipFile(apk, 'w'):
                 pass
             self.assertEqual(subprocess.run([sys.executable, str(CHECK), str(apk)], capture_output=True).returncode, 1)
+
+    def test_shipping_omarchy_runtime_is_aligned(self):
+        paths = sorted((ROOT / 'apps/android/app/src/main/jniLibs/arm64-v8a').glob('libproot-omarchy-*.so'))
+        self.assertEqual(len(paths), 3)
+        result = subprocess.run([sys.executable, str(CHECK), *map(str, paths)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ci_audits_both_apks_and_pins_the_only_legacy_exception(self):
+        workflow = (ROOT / '.github/workflows/build-android.yml').read_text()
+        self.assertIn('scripts/check-native-alignment.py --allow-legacy-tiny', workflow)
+        with tempfile.TemporaryDirectory() as work:
+            apk = Path(work) / 'test.apk'
+            legacy = ROOT / 'apps/android/app/src/main/jniLibs/arm64-v8a/libproot-loader32-aarch64-5.1.107-68.so'
+            original = legacy.read_bytes()
+            for data, name, allow, expected in [
+                (original, legacy.name, False, 1),
+                (original, legacy.name, True, 0),
+                (original + b'!', legacy.name, True, 1),
+                (original, 'another.so', True, 1),
+            ]:
+                with zipfile.ZipFile(apk, 'w') as archive:
+                    archive.writestr('lib/arm64-v8a/' + name, data)
+                args = [sys.executable, str(CHECK), str(apk)]
+                if allow:
+                    args.append('--allow-legacy-tiny')
+                result = subprocess.run(args, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if not expected:
+                    self.assertIn('legacy', result.stderr.lower())

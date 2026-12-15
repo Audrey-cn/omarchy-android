@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Check Android ARM ELF load segments in APKs or directly in build outputs."""
 import argparse
+import hashlib
 from pathlib import Path
 import struct
 import sys
 import zipfile
 
 PAGE = 16 * 1024
+TINY_PATH = 'lib/arm64-v8a/libproot-loader32-aarch64-5.1.107-68.so'
+TINY_SHA = '25f6bd90bc5a3d3088026289a0d3eaf3e502bd2b00e5cb74fadd9791132efa34'
 
 
 def verify(data):
@@ -52,8 +55,11 @@ def inputs(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="+", type=Path)
+    parser.add_argument('--allow-legacy-tiny', action='store_true',
+                        help='warn on the exact legacy Tiny ARM32 loader in the APK')
+    args = parser.parse_args()
     failures = 0
-    for path in parser.parse_args().files:
+    for path in args.files:
         count = 0
         try:
             for name, binary in inputs(path):
@@ -61,6 +67,11 @@ def main():
                 try:
                     verify(binary)
                 except (ValueError, struct.error) as error:
+                    if (args.allow_legacy_tiny and name == TINY_PATH
+                            and hashlib.sha256(binary).hexdigest() == TINY_SHA):
+                        print(f"Warning: {path.name} legacy Tiny ARM32 loader remains 4 KiB aligned",
+                              file=sys.stderr)
+                        continue
                     failures += 1
                     print(f"{path.name}: {name}: {error}", file=sys.stderr)
             if not count:

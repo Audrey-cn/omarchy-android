@@ -6,9 +6,8 @@ The three native files are packaged in `apps/android/app/src/main/jniLibs/arm64-
 
 ## Provenance
 
-- Successful build: [Actions run 45130596518](https://github.com/Audrey-cn/omarchy-android/actions/runs/45130596518).
-- Artifact ID: `14797951135`; ZIP SHA-256: `b961879e2a588b54a3ed38926a39b1e369212189b6f80c205e6584bec549701a`.
-- PR head: `39d6c6864593ed7cc49d96bffce37020cb23d736`; actual merge checkout: `8ad287d91820383aa3c851b258f8bffa23b34a44`.
+- [Actions run 49548522270](https://github.com/Audrey-cn/omarchy-android/actions/runs/49548522270) rebuilt both variants at `7a8ba9e23700d25fd86b8c70a61da36a1fda8fdb`.
+- Artifact ID `16884480082`. ZIP SHA-256 `fbd4dd8f0e7efb5e31c839d47ae89b28f54b932b2598f350213252d952ffe0c2`. All three imports below are from `patched/`.
 - Tiny fork revision: `2919ebdcb865b192490f8c4ca1957a621f13d95b` from [tiny-computer/proot-termux](https://github.com/tiny-computer/proot-termux/tree/2919ebdcb865b192490f8c4ca1957a621f13d95b).
 - Exact Termux fix: [a179d3e8](https://github.com/termux/proot/commit/a179d3e8a4e045aaa1fb8cc3284f23509d96d353); the common build compatibility patch adds only the missing `<string.h>` declaration in `ashmem_memfd.c`.
 - talloc `2.5.0` and its target libreplace objects are statically linked. NDK r27d `27.3.13750724`, Android API 28.
@@ -16,9 +15,9 @@ The three native files are packaged in `apps/android/app/src/main/jniLibs/arm64-
 
 | Packaged file | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `libproot-omarchy-readonly.so` | 339544 | `4dbc0c56480812f3ed0e9a8c39e85f759e8b4eba1b57a5d2a1d0e0d584a62eda` |
-| `libproot-omarchy-loader-aarch64.so` | 6008 | `43161d1633dd9e174e362ddb335503a7456e2e76bbed96e3095964d9fcb7b880` |
-| `libproot-omarchy-loader-arm.so` | 5952 | `b55fe7372eb290c53c4bbf3a9135da820023ba826e28b6c49737a1c14f9b824c` |
+| `libproot-omarchy-readonly.so` | 364120 | `634c707ac74b154978c6a5ef3b355fa3779806eb6257c34bc28ecd95e9ef27db` |
+| `libproot-omarchy-loader-aarch64.so` | 18296 | `72aa391c7348e78274f196d22251fabb36f7fc9bfde36a7de2bee781bbb9e22c` |
+| `libproot-omarchy-loader-arm.so` | 18240 | `95a035294831ba209dcbd06dce1cbbec88a7653c9351fb403d63e7fd3dc17f4c` |
 
 The recipe is `experiments/proot-readonly/build-android.sh`, with pinned inputs in `experiments/proot-readonly/sources.env`, the original upstream patch and the build compatibility patch. At import, all recipe files were checked byte-for-byte against the successful artifact. To rebuild on Ubuntu x86_64, follow `experiments/proot-readonly/README.md`; the script validates downloads and creates its own fresh scratch tree. Fixed inputs and an executable rebuild recipe are provided; a second build has not established bit-for-bit reproducibility.
 
@@ -32,7 +31,15 @@ The launcher updates the existing `bootstrap/bin/proot` symlink on every contain
 
 The native files have dedicated `keepDebugSymbols` patterns so AGP does not change their verified bytes. Build preparation and final APK verification must both validate the three `sourcePath`/`apkPath`, sizes and SHA-256 values in `manifest.json`. An APK signature alone does not establish correspondence to this exact runtime receipt.
 
+## Page alignment
+
+The executable and both loaders now use 16 KiB-aligned ELF load segments. Check the packaged libraries with `python3 scripts/check-native-alignment.py path/to/app.apk`. This checks ELF files inside the archive. ZIP alignment is a separate test.
+
+The independent Tiny ARM32 fallback `libproot-loader32-aarch64-5.1.107-68.so` still uses 4 KiB alignment. The strict command reports it. The Android workflow allows only that exact legacy path and digest with a warning. Do not mix the Tiny and Omarchy loader sets. A passing build does not establish full 16 KiB device compatibility.
+
 ## Validation boundary
+
+The following K20 results apply to the [earlier build](https://github.com/Audrey-cn/omarchy-android/actions/runs/45130596518). The repacked runtime needs a separate device test.
 
 The private K20 runner compared control and patched executables with matching loaders and the same official Codex DEB. The patched ordinary-file probe enforced true read-only access, including after unlink; memfd reopen still reported the real Android `EACCES`. The control Codex process exited 133, while the patched process stayed alive until the 75-second diagnostic timeout (124), mapped its Sway window and connected to its internal services. These observations support Chromium's own safe file-backend fallback and do not claim unrestricted memfd reopening.
 

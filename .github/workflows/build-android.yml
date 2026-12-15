@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'scripts/android-build.py'
+      - 'scripts/check-native-alignment.py'
       - 'runtime/proot-omarchy/**'
       - 'apps/android/**'
       - '.github/workflows/build-android.yml'
@@ -12,6 +13,7 @@ on:
     branches: [ main ]
     paths:
       - 'scripts/android-build.py'
+      - 'scripts/check-native-alignment.py'
       - 'runtime/proot-omarchy/**'
       - 'apps/android/**'
       - '.github/workflows/build-android.yml'
@@ -74,6 +76,11 @@ jobs:
           if normal["certificateSha256"] != acceptance["certificateSha256"]:
               raise SystemExit("Acceptance APK must use the normal APK signing certificate")
           PY
+      - name: Check packaged ELF load alignment (report the pinned legacy Tiny ARM32 loader)
+        run: |
+          python3 ../../scripts/check-native-alignment.py --allow-legacy-tiny \
+            app/build/outputs/apk/release/app-release.apk \
+            app/build/outputs/apk/acceptance/app-acceptance.apk
       - name: Upload OmarchyAndroid APK
         uses: actions/upload-artifact@v4
         with:
