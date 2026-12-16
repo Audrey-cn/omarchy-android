@@ -223,9 +223,17 @@ class MainActivity : AppCompatActivity() {
         if (desktopForwardScheduled) return true
         return try {
             desktopForwardScheduled = true
-            startActivity(Intent(this, com.termux.x11.MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            })
+            val container = (supportFragmentManager.findFragmentByTag("ContainerMain") as? ContainerMainFragment)
+                ?.takeIf { it.view != null }
+            if (container != null) {
+                // Re-entry must validate the listener and guest compositor instead
+                // of reopening a stale X11 surface after Android killed :xserver.
+                container.onEnterGui()
+            } else {
+                startActivity(Intent(this, com.termux.x11.MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                })
+            }
             true
         } catch (_: RuntimeException) {
             desktopForwardScheduled = false

@@ -31,6 +31,12 @@ class RuntimeOwnershipTests(unittest.TestCase):
         self.assertIn("CmdEntryPointService::class.java", source)
         self.assertIn("BIND_AUTO_CREATE or BIND_IMPORTANT", source)
         self.assertIn("bindService(", source)
+        disconnected = function(source, "override fun onServiceDisconnected(")
+        self.assertIn("OmarchyXServerRecovery.request()", disconnected)
+        binding_died = function(source, "override fun onBindingDied(")
+        self.assertIn("releaseXServerBinding()", binding_died)
+        self.assertIn("bindXServer()", binding_died)
+        self.assertIn("OmarchyXServerRecovery.request()", binding_died)
         self.assertIn("releaseXServerBinding()", function(source, "override fun onDestroy()"))
         self.assertIn("unbindService(", function(source, "private fun releaseXServerBinding()"))
         shutdown = function(source, "internal fun stopForDesktopShutdown()")
@@ -54,6 +60,21 @@ class RuntimeOwnershipTests(unittest.TestCase):
         self.assertIn("omarchy-recover-x11", recovery)
         self.assertIn("else result=127", recovery)
         self.assertIn("status == 0 && !exited", recovery)
+
+    def test_unexpected_xserver_disconnect_recovers_without_reviving_a_stopped_desktop(self):
+        source = (JAVA / "ui/page/ContainerMainViewModel.kt").read_text()
+        self.assertIn("OmarchyXServerRecovery.register(this, ::recoverXServer)", source)
+        startup = function(source, "private suspend fun ensureXServer(")
+        self.assertIn("xserverLaunch = XServerLaunch(xserverArgs, guestCommand)", startup)
+        recovery = function(source, "private suspend fun recoverXServer()")
+        self.assertLess(recovery.index("isXSocketReady(socket)"), recovery.index("ensureXServer(launch.args, launch.guestCommand)"))
+        self.assertLess(recovery.index("ensureXServer(launch.args, launch.guestCommand)"), recovery.index("activity.recreate()"))
+        self.assertLess(recovery.index("Global.userRequestedManagementPage"), recovery.index("activity.recreate()"))
+        for signature in ["private suspend fun stopDesktopGracefully()", "private fun stopRuntime("]:
+            self.assertIn("OmarchyXServerRecovery.release(this)", function(source, signature))
+        activity = (JAVA / "ui/main/MainActivity.kt").read_text()
+        reentry = function(activity, "private fun returnToLiveDesktop(")
+        self.assertLess(reentry.index("container.onEnterGui()"), reentry.index("startActivity(Intent(this, com.termux.x11.MainActivity::class.java)"))
 
     def test_every_runtime_exit_uses_idempotent_bridge_cleanup(self):
         source = (JAVA / "ui/page/ContainerMainViewModel.kt").read_text()

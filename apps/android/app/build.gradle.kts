@@ -54,8 +54,8 @@ android {
         applicationId = "com.omarchy.android"
         minSdk = 28
         targetSdk = 37
-        versionCode = 105
-        versionName = "1.0.5"
+        versionCode = 106
+        versionName = "1.0.6"
         // CI may supply prepared metadata; local defaults and verification must agree.
         if (versionEnvironment.all { it != null }) {
             versionCode = androidVersionCode

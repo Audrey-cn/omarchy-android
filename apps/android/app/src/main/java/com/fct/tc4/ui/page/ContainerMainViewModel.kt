@@ -43,6 +43,7 @@ import com.fct.tc4.ui.misc.ConfigManager
 import com.fct.tc4.ui.misc.Global
 import com.fct.tc4.ui.misc.OmarchyKeepAliveService
 import com.fct.tc4.ui.misc.OmarchyDesktopShutdown
+import com.fct.tc4.ui.misc.OmarchyXServerRecovery
 import com.fct.tc4.ui.misc.DesktopProcessSnapshot
 import com.fct.tc4.ui.misc.desktopProcesses
 import com.fct.tc4.ui.misc.parseDesktopProcessStat
@@ -92,12 +93,15 @@ class ContainerMainViewModel(
         private const val TAG = "ContainerMainVM"
     }
 
+    private data class XServerLaunch(val args: List<String>, val guestCommand: String)
+
     /** 是否启动过 X server（避免未启动时就发送 ACTION_STOP 导致创建 :xserver 进程） */
     private var xserverStarted = false
     private var exited = false
     private var explicitExitCompleted = false
     private var ownedSession: TerminalSession? = null
     private var initializationJob: Job? = null
+    private var xserverLaunch: XServerLaunch? = null
     private val xserverMutex = Mutex()
 
     private lateinit var config: Map<String, Any>
@@ -147,6 +151,7 @@ class ContainerMainViewModel(
                 _isInitialized.value = true
                 return@launch
             }
+            OmarchyXServerRecovery.register(this, ::recoverXServer)
             startKeepAliveService()
             var launchCompleted = false
             try {
@@ -425,6 +430,7 @@ class ContainerMainViewModel(
         xserverMutex.withLock {
             currentCoroutineContext().ensureActive()
             if (exited) return@withLock false
+            xserverLaunch = XServerLaunch(xserverArgs, guestCommand)
             val app = getApplication<Application>()
             val socket = File(app.filesDir, "tmp/.X11-unix/X${extractDisplay(xserverArgs)}")
             if (xserverStarted && isXSocketReady(socket)) return@withLock !exited
@@ -499,6 +505,26 @@ class ContainerMainViewModel(
                 return@withLock false
             }
             !exited
+        }
+    }
+
+    private suspend fun recoverXServer() {
+        val launch = xserverLaunch ?: return
+        // An intentional restart also disconnects the old process. Let its owner
+        // finish first instead of treating that expected callback as a failure.
+        delay(500L)
+        if (exited || !xserverStarted) return
+        val app = getApplication<Application>()
+        val socket = File(app.filesDir, "tmp/.X11-unix/X${extractDisplay(launch.args)}")
+        if (isXSocketReady(socket)) return
+        Log.w(TAG, "X server disconnected; restarting listener and guest display")
+        if (!ensureXServer(launch.args, launch.guestCommand)) return
+        if (Global.userRequestedManagementPage) return
+        com.termux.x11.MainActivity.getInstance()?.let { activity ->
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                Log.i(TAG, "X server recovered; recreating disconnected X11 activity")
+                activity.recreate()
+            }
         }
     }
 
@@ -588,6 +614,7 @@ class ContainerMainViewModel(
     private suspend fun stopDesktopGracefully() {
         explicitExitCompleted = true
         exited = true
+        OmarchyXServerRecovery.release(this)
         _isInitialized.value = true
         // Mark intentional exit before cancellation or SIGTERM can deliver a
         // shell-finished callback; neither is a container startup failure.
@@ -691,6 +718,7 @@ class ContainerMainViewModel(
     /** Main-thread terminal state shared by startup failure, shell exit and explicit exit. */
     private fun stopRuntime(message: String? = null): Boolean {
         if (exited) return false
+        OmarchyXServerRecovery.release(this)
         exited = true
         if (message != null) _errorMessage.value = message
         _isInitialized.value = true

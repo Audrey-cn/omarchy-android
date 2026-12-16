@@ -40,7 +40,16 @@ class OmarchyKeepAliveService : Service() {
     }
     private val xserverConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
-        override fun onServiceDisconnected(name: ComponentName?) {}
+        override fun onServiceDisconnected(name: ComponentName?) {
+            Log.w("OmarchyKeepAlive", "X server process disconnected; requesting recovery")
+            OmarchyXServerRecovery.request()
+        }
+        override fun onBindingDied(name: ComponentName?) {
+            Log.w("OmarchyKeepAlive", "X server binding died; rebinding and requesting recovery")
+            releaseXServerBinding()
+            bindXServer()
+            OmarchyXServerRecovery.request()
+        }
         // CmdEntryPointService deliberately supplies no binder. Keep the binding
         // until onDestroy: it exists to protect the separate :xserver process.
         override fun onNullBinding(name: ComponentName?) {}
@@ -88,6 +97,11 @@ class OmarchyKeepAliveService : Service() {
         }
         OmarchyDesktopShutdown.serviceStarted(this)
         registerBatteryBridge()
+        bindXServer()
+    }
+
+    private fun bindXServer() {
+        if (xserverBound) return
         try {
             xserverBound = bindService(
                 Intent(this, CmdEntryPointService::class.java),
