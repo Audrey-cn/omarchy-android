@@ -711,13 +711,28 @@ class MatchingRefsDiscoveryTests(unittest.TestCase):
             "bytes": 123,
             "sha256": deb_sha,
         }
+        api_base = runtime_update["API"]
+        web_base = runtime_update["BASE"] + "runtime-v1.0.0/"
         release = {
             "tag_name": "runtime-v1.0.0",
             "draft": False,
             "prerelease": False,
             "assets": [
-                {"name": f"{pkg}_1.0.0_arm64.json", "id": 1, "size": 50},
-                {"name": f"{pkg}_1.0.0_arm64.deb", "id": 2, "size": 123, "digest": "sha256:" + deb_sha},
+                {
+                    "name": f"{pkg}_1.0.0_arm64.json",
+                    "id": 1,
+                    "size": 50,
+                    "url": f"{api_base}/assets/1",
+                    "browser_download_url": f"{web_base}{pkg}_1.0.0_arm64.json",
+                },
+                {
+                    "name": f"{pkg}_1.0.0_arm64.deb",
+                    "id": 2,
+                    "size": 123,
+                    "url": f"{api_base}/assets/2",
+                    "browser_download_url": f"{web_base}{pkg}_1.0.0_arm64.deb",
+                    "digest": "sha256:" + deb_sha,
+                },
             ],
         }
 
