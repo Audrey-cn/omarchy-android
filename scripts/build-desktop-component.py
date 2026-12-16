@@ -64,6 +64,13 @@ def build(version, output, changes, apk_min=64, runtime_min=1):
         files["bin/" + source.name] = (data, 0o755)
     for name in ("sway/config", "fcitx5/profile"):
         files["defaults/" + name] = ((ROOT / "core/config" / name).read_bytes(), 0o644)
+    for wallpaper in sorted((ROOT / "core/config/backgrounds").glob("*/*.webp")):
+        if wallpaper.is_symlink():
+            raise ValueError("Invalid wallpaper input: " + str(wallpaper))
+        files["defaults/backgrounds/" + wallpaper.parent.name + "/" + wallpaper.name] = (
+            wallpaper.read_bytes(),
+            0o644,
+        )
     for name in ("LICENSE", "LICENSES.md"):
         files[name] = ((ROOT / name).read_bytes(), 0o644)
     files["ownership.json"] = (ownership, 0o644)

@@ -19,6 +19,7 @@ import zlib
 
 OMARCHY_PATH = "/root/.local/share/omarchy"
 STATE_DIR = "/root/.local/state/omarchy/current"
+DESKTOP_DEFAULTS = "/usr/lib/omarchy-android/desktop/defaults"
 THEME_DIR = f"{STATE_DIR}/theme"
 
 def load_bar_inset(path="/root/.config/omarchy/bar-inset"):
@@ -90,7 +91,8 @@ def restore_theme():
 
 def wallpapers(theme_name):
     directories = (f"/root/.config/omarchy/backgrounds/{theme_name}",
-                   f"{OMARCHY_PATH}/themes/{theme_name}/backgrounds")
+                   f"{OMARCHY_PATH}/themes/{theme_name}/backgrounds",
+                   f"{DESKTOP_DEFAULTS}/backgrounds/{theme_name}")
     return [path for directory in directories for path in sorted(glob.glob(f"{directory}/*"))
             if Path(path).is_file() and path.lower().endswith((".webp", ".png", ".jpg", ".jpeg"))]
 
