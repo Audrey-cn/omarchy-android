@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Fetch Omarchy theme wallpapers on demand with size and SHA-256 verification.
+
+Upstream moved its stills to omacom/omarchy-themes-backgrounds. The guest image
+only carries the default Tokyo Night still, so this tool downloads one theme at a
+time from the project's own `theme-backgrounds-v1` Release (MIT-licensed copies,
+attribution in LICENSES.md), through the same mirror policy as desktop updates.
+"""
+import hashlib
+import http.client
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+REPO = "Audrey-cn/omarchy-android"
+TAG = "theme-backgrounds-v1"
+DOWNLOAD = f"https://github.com/{REPO}/releases/download/{TAG}/"
+MANIFESTS = (
+    Path("/usr/lib/omarchy-android/desktop/defaults/theme-backgrounds.json"),
+    Path(__file__).resolve().parents[1] / "config/theme-backgrounds.json",
+)
+STORE = Path(os.environ.get("OMARCHY_THEME_BACKGROUNDS_DIR",
+                            "/root/.local/share/omarchy/theme-backgrounds"))
+STATE = Path(os.environ.get("OMARCHY_THEME_BACKGROUNDS_STATE",
+                            "/root/.local/state/omarchy/theme-backgrounds-fetch"))
+ENGINE = Path(__file__).resolve().with_name("omarchy-theme-engine.py")
+RETRY_AFTER = 900  # seconds between failed attempts for the same theme
+LIMIT = 16 * 1024 * 1024
+
+_downloads = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-download.py")))
+mirror_prefixes = _downloads["mirror_prefixes"]
+expand_routes = _downloads["expand_routes"]
+allowed_origin = _downloads["allowed_origin"]
+ensure_dns = _downloads["ensure_dns"]
+apply_local_proxy = _downloads["apply_local_proxy"]
+
+
+def load_manifest(paths=MANIFESTS):
+    for path in paths:
+        try:
+            data = json.loads(path.read_text())
+        except FileNotFoundError:
+            continue
+        if data.get("schema") != 1 or not isinstance(data.get("themes"), dict):
+            raise ValueError("Invalid theme background manifest")
+        return data
+    raise FileNotFoundError("Theme background manifest is not installed")
+
+
+def entries(manifest, theme):
+    rows = manifest["themes"].get(theme, [])
+    for row in rows:
+        name, asset = row["name"], row["asset"]
+        if "/" in name or name.startswith(".") or "/" in asset:
+            raise ValueError("Unsafe wallpaper name")
+    return sorted(rows, key=lambda row: row["name"])
+
+
+def fetch(url, cap):
+    req = urllib.request.Request(url, headers={"User-Agent": "omarchy-android-desktop"})
+    with urllib.request.urlopen(req, timeout=30) as conn:
+        if not allowed_origin(url, conn.geturl(), True):
+            raise ValueError("Unexpected wallpaper download origin")
+        data = conn.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError("Wallpaper exceeds its manifest size")
+    return data
+
+
+def download(row):
+    """Return verified bytes; each mirror is checked before the official route."""
+    url = DOWNLOAD + row["asset"]
+    last = None
+    for route in expand_routes((url,), mirror_prefixes()):
+        try:
+            data = fetch(route, row["size"])
+            if len(data) != row["size"] or hashlib.sha256(data).hexdigest() != row["sha256"]:
+                raise ValueError("Wallpaper size or SHA-256 mismatch")
+            return data
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            last = error
+    raise last or OSError("No wallpaper route")
+
+
+def install(theme, row, store=STORE):
+    target = store / theme / row["name"]
+    if target.is_file() and target.stat().st_size == row["size"]:
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = download(row)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+    os.chmod(tmp.name, 0o644)
+    os.replace(tmp.name, target)
+    return target
+
+
+def backed_off(theme, now=None):
+    try:
+        stamp = float((STATE / theme).read_text())
+    except (OSError, ValueError):
+        return False
+    return (now or time.time()) - stamp < RETRY_AFTER
+
+
+def mark_failed(theme):
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / theme).write_text(str(time.time()))
+
+
+def current_theme():
+    try:
+        return Path("/root/.local/state/omarchy/current/theme.name").read_text().strip()
+    except OSError:
+        return ""
+
+
+def ensure(theme, reapply=False):
+    manifest = load_manifest()
+    rows = entries(manifest, theme)
+    if not rows:
+        return 0
+    if backed_off(theme):
+        return 1
+    ensure_dns()
+    apply_local_proxy()
+    first = True
+    for row in rows:
+        try:
+            install(theme, row)
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            print(f"Wallpaper {row['name']} unavailable: {error}", file=sys.stderr)
+            if first:
+                mark_failed(theme)
+                return 1
+            continue
+        if first and reapply and current_theme() == theme:
+            # The theme was applied with a drawn placeholder; swap in the real still now.
+            subprocess.run([sys.executable, str(ENGINE), "set", theme], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        first = False
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[1] == "ensure":
+        return ensure(argv[2], reapply="--reapply" in argv[3:])
+    if len(argv) == 3 and argv[1] == "list":
+        for row in entries(load_manifest(), argv[2]):
+            print(row["name"])
+        return 0
+    print("usage: omarchy-theme-backgrounds ensure <theme> [--reapply] | list <theme>",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -239,6 +239,7 @@
     "core/bin/omarchy-update-check",
     "core/bin/omarchy-updates",
     "core/bin/omarchy-pocket-server",
+    "core/bin/omarchy-theme-backgrounds",
     "core/bin/wtype",
     "core/bin/omarchy_session.py"
   ]

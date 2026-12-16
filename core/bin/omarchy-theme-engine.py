@@ -20,6 +20,7 @@ import zlib
 OMARCHY_PATH = "/root/.local/share/omarchy"
 STATE_DIR = "/root/.local/state/omarchy/current"
 DESKTOP_DEFAULTS = "/usr/lib/omarchy-android/desktop/defaults"
+WALLPAPER_STORE = "/root/.local/share/omarchy/theme-backgrounds"
 THEME_DIR = f"{STATE_DIR}/theme"
 
 def load_bar_inset(path="/root/.config/omarchy/bar-inset"):
@@ -92,6 +93,7 @@ def restore_theme():
 def wallpapers(theme_name):
     directories = (f"/root/.config/omarchy/backgrounds/{theme_name}",
                    f"{OMARCHY_PATH}/themes/{theme_name}/backgrounds",
+                   f"{WALLPAPER_STORE}/{theme_name}",
                    f"{DESKTOP_DEFAULTS}/backgrounds/{theme_name}")
     return [path for directory in directories for path in sorted(glob.glob(f"{directory}/*"))
             if Path(path).is_file() and path.lower().endswith((".webp", ".png", ".jpg", ".jpeg"))]
@@ -145,6 +147,20 @@ def wallpaper_colors(palette):
         return bytes.fromhex(value[1:])
     return rgb("background", "#1a1b26") + rgb("accent", "#7aa2f7")
 
+def fetch_theme_wallpapers(theme_name):
+    """Start the verified on-demand wallpaper download without delaying the theme switch."""
+    fetcher = Path(__file__).resolve().with_name("omarchy-theme-backgrounds")
+    if not fetcher.is_file():
+        return
+    try:
+        subprocess.Popen(
+            [sys.executable, str(fetcher), "ensure", theme_name, "--reapply"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, close_fds=True,
+        )
+    except OSError as exc:
+        print(f"Wallpaper download not started: {exc}", file=sys.stderr)
+
 def prepare_wallpaper(theme_name, bg_file, palette):
     """Share the wallpaper cache between full theme restores and desktop updates."""
     state = Path(STATE_DIR)
@@ -183,6 +199,7 @@ def prepare_wallpaper(theme_name, bg_file, palette):
     if keep_existing:
         return str(out_png)
 
+    fetch_theme_wallpapers(theme_name)
     # Do not save the generated image as a user selection. New personal files win.
     colors = wallpaper_colors(palette)
     signature = f"generated:v1:{colors.hex()}"

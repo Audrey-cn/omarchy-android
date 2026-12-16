@@ -64,6 +64,10 @@ def build(version, output, changes, apk_min=64, runtime_min=1):
         files["bin/" + source.name] = (data, 0o755)
     for name in ("sway/config", "fcitx5/profile"):
         files["defaults/" + name] = ((ROOT / "core/config" / name).read_bytes(), 0o644)
+    files["defaults/theme-backgrounds.json"] = (
+        (ROOT / "core/config/theme-backgrounds.json").read_bytes(),
+        0o644,
+    )
     for wallpaper in sorted((ROOT / "core/config/backgrounds").glob("*/*.webp")):
         if wallpaper.is_symlink():
             raise ValueError("Invalid wallpaper input: " + str(wallpaper))
