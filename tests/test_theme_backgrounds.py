@@ -118,6 +118,8 @@ class EngineHookTests(unittest.TestCase):
         self.assertLess(prepare.index("chosen = next(iter(wallpapers(theme_name)), None)"),
                         prepare.index("fetch_theme_wallpapers(theme_name)"))
         self.assertLess(prepare.index("fetch_theme_wallpapers(theme_name)"),
+                        prepare.index("if keep_existing:"))
+        self.assertLess(prepare.index("if keep_existing:"),
                         prepare.index("default_wallpaper(colors)"))
         self.assertIn('"--reapply"', source)
         self.assertIn("start_new_session=True", source[source.index("def fetch_theme_wallpapers("):])

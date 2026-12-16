@@ -688,5 +688,55 @@ class UpdateSourcesTests(unittest.TestCase):
         self.assertIn("--compare-versions", proc.call_args.args[0])
 
 
+class MatchingRefsDiscoveryTests(unittest.TestCase):
+    def test_desktop_api_discovers_versions_from_matching_refs(self):
+        api_versions = component["api_desktop_versions"]
+        refs = [
+            {"ref": "refs/tags/desktop-v1.0.33"},
+            {"ref": "refs/tags/desktop-v1.0.34"},
+            {"ref": "refs/tags/desktop-v1.0.35-rc1"},
+        ]
+        with patch.dict(api_versions.__globals__, fetch=lambda url, _cap: json.dumps(refs)):
+            self.assertEqual(api_versions(), ["1.0.33", "1.0.34"])
+
+    def test_runtime_api_discovers_candidate_via_matching_refs(self):
+        api_candidate = runtime_update["api_runtime_candidate"]
+        pkg = "omarchy-graphics-runtime"
+        deb_sha = "a" * 64
+        meta = {
+            "asset": f"{pkg}_1.0.0_arm64.deb",
+            "package": pkg,
+            "version": "1.0.0",
+            "architecture": "arm64",
+            "bytes": 123,
+            "sha256": deb_sha,
+        }
+        release = {
+            "tag_name": "runtime-v1.0.0",
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                {"name": f"{pkg}_1.0.0_arm64.json", "id": 1, "size": 50},
+                {"name": f"{pkg}_1.0.0_arm64.deb", "id": 2, "size": 123, "digest": "sha256:" + deb_sha},
+            ],
+        }
+
+        def fake_query(url):
+            if "matching-refs" in url:
+                return [{"ref": "refs/tags/runtime-v1.0.0"}]
+            if url.endswith("/tags/runtime-v1.0.0"):
+                return release
+            raise AssertionError("Unexpected URL: " + url)
+
+        with patch.dict(
+            api_candidate.__globals__,
+            query=fake_query,
+            download=lambda *a, **kw: json.dumps(meta).encode(),
+        ):
+            got_meta, routes = api_candidate(pkg)
+        self.assertEqual(got_meta["version"], "1.0.0")
+        self.assertTrue(any("runtime-v1.0.0" in r for r in routes))
+
+
 if __name__ == "__main__":
     unittest.main()

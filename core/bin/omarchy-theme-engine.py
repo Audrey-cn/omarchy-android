@@ -196,10 +196,11 @@ def prepare_wallpaper(theme_name, bg_file, palette):
                     return str(out_png)
         except OSError as exc:
             print(f"Wallpaper unavailable: {exc}", file=sys.stderr)
+    if not chosen:
+        fetch_theme_wallpapers(theme_name)
     if keep_existing:
         return str(out_png)
 
-    fetch_theme_wallpapers(theme_name)
     # Do not save the generated image as a user selection. New personal files win.
     colors = wallpaper_colors(palette)
     signature = f"generated:v1:{colors.hex()}"

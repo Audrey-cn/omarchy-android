@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 PKG = "omarchy-android-desktop"
 REPO = "Audrey-cn/omarchy-android"
 API = "https://api.github.com/repos/" + REPO + "/releases"
+REFS_API = "https://api.github.com/repos/" + REPO + "/git/matching-refs/tags/desktop-v"
 ATOM = "https://github.com/" + REPO + "/releases.atom"
 DOWNLOAD = "https://github.com/" + REPO + "/releases/download/desktop-v"
 PRIVATE = Path("/usr/lib/omarchy-android/desktop")
@@ -166,18 +167,21 @@ def atom_desktop_versions():
 
 
 def api_desktop_versions():
+    rows = json.loads(fetch(REFS_API, 2 * 1024 * 1024))
+    if not isinstance(rows, list):
+        raise ValueError("Invalid release index")
     versions = []
-    for page in range(1, 11):
-        rows = json.loads(fetch(f"{API}?per_page=100&page={page}", 4 * LIMIT))
-        if not isinstance(rows, list):
-            raise ValueError("Invalid release index")
+    if rows and isinstance(rows[0], dict) and "ref" in rows[0]:
         for row in rows:
-            match = re.fullmatch("desktop-v(" + VER + ")", row["tag_name"])
-            if match and not row["draft"] and not row["prerelease"]:
+            match = re.fullmatch("refs/tags/desktop-v(" + VER + ")", row.get("ref", ""))
+            if match:
                 versions.append(match[1])
-        if len(rows) < 100:
-            return versions
-    raise ValueError("Release index exceeds pagination limit")
+        return versions
+    for row in rows:
+        match = re.fullmatch("desktop-v(" + VER + ")", row["tag_name"])
+        if match and not row["draft"] and not row["prerelease"]:
+            versions.append(match[1])
+    return versions
 
 
 def version_catalog(version):
@@ -193,7 +197,7 @@ def catalog(version=None):
         return version_catalog(version)
     try:
         return version_catalog(max(api_desktop_versions(), key=version_key, default=None))
-    except (urllib.error.URLError, OSError, http.client.HTTPException):
+    except (urllib.error.URLError, OSError, http.client.HTTPException, json.JSONDecodeError):
         return version_catalog(max(atom_desktop_versions(), key=version_key, default=None))
 
 

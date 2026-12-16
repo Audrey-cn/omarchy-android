@@ -64,7 +64,7 @@ def entries(manifest, theme):
 
 def fetch(url, cap):
     req = urllib.request.Request(url, headers={"User-Agent": "omarchy-android-desktop"})
-    with urllib.request.urlopen(req, timeout=30) as conn:
+    with urllib.request.urlopen(req, timeout=60) as conn:
         if not allowed_origin(url, conn.geturl(), True):
             raise ValueError("Unexpected wallpaper download origin")
         data = conn.read(cap + 1)
@@ -78,13 +78,17 @@ def download(row):
     url = DOWNLOAD + row["asset"]
     last = None
     for route in expand_routes((url,), mirror_prefixes()):
-        try:
-            data = fetch(route, row["size"])
-            if len(data) != row["size"] or hashlib.sha256(data).hexdigest() != row["sha256"]:
-                raise ValueError("Wallpaper size or SHA-256 mismatch")
-            return data
-        except (OSError, http.client.HTTPException, ValueError) as error:
-            last = error
+        for _ in range(2):
+            try:
+                data = fetch(route, row["size"])
+                if len(data) != row["size"] or hashlib.sha256(data).hexdigest() != row["sha256"]:
+                    raise ValueError("Wallpaper size or SHA-256 mismatch")
+                return data
+            except ValueError as error:
+                last = error
+                break
+            except (OSError, http.client.HTTPException) as error:
+                last = error
     raise last or OSError("No wallpaper route")
 
 
