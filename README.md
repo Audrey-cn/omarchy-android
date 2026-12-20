@@ -12,7 +12,7 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a
   <img src="https://img.shields.io/badge/Android-ARM64_Rootless-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 Rootless">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/Companion-Oria_Pocket_Server-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="Companion: Oria Pocket Server"></a>
-  <a href="apps/android/COPYING"><img src="https://img.shields.io/badge/License-GPL--3.0_%2B_MIT-5A6778?style=flat-square&amp;labelColor=1A2030" alt="License: GPL-3.0 + MIT"></a>
+  <a href="LICENSES.md"><img src="https://img.shields.io/badge/License-GPL--3.0%2B_%7C_MIT_%7C_MITNC-5A6778?style=flat-square&amp;labelColor=1A2030" alt="License: GPL-3.0+ | MIT | MITNC"></a>
 </p>
 
 <p><strong>English</strong> | <a href="README.zh-CN.md"><strong>简体中文</strong></a></p>
@@ -198,7 +198,11 @@ cd omarchy-android
 | Pocket Server guide &amp; launcher script | [docs/always-on-home-server.md](docs/always-on-home-server.md) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
 | Maintenance, development &amp; contributing guides | [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-**License &amp; Acknowledgments:** The Android application is based on **[Tiny Container](https://github.com/Cateners/tiny_container)** by Caten Hu and retains **GPL-3.0-or-later** ([COPYING](apps/android/COPYING)). The shared desktop core, Termux runtimes, Deck, and original documentation retain the root **[MIT license](LICENSE)**. Third-party components retain their respective licenses ([LICENSES.md](LICENSES.md)).
+**License and credits** · The Android app is based on Caten Hu’s [Tiny Container](https://github.com/Cateners/tiny_container) and retains [GPL-3.0-or-later](apps/android/COPYING). [MITNC-1.0](LICENSE-MITNC) covers only our separable original work in the [listed guides, reports, helper scripts and tests](LICENSES.md). The desktop, runtimes, Deck, build tools and third-party components keep their licenses. Earlier [MIT](LICENSE) grants remain unchanged.
+
+I support open research and oppose [Anthropic’s December 18, 2026 plan](https://www.anthropic.com/news/expanding-safeguards-ai-research) to restrict LLM pretraining research starting with its next public Opus model while exempting its internal research models.
+
+MITNC excludes Anthropic and other parties defined in [Section 2](LICENSE-MITNC#L23-L79) and does not meet the [OSI Open Source Definition](https://opensource.org/osd). Independent users may choose tools such as Claude Code for their own non-Anthropic purposes, subject to Section 2’s restrictions on sharing covered work.
 
 ---
 

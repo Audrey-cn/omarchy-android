@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Android-ARM64_%E5%85%8D_Root-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 免 Root">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/%E5%8D%8F%E5%90%8C%E9%A1%B9%E7%9B%AE-Oria_%E5%8F%A3%E8%A2%8B%E6%9C%8D%E5%8A%A1%E5%99%A8-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="协同项目：Oria 口袋服务器"></a>
-  <a href="apps/android/COPYING"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0_%2B_MIT-5A6778?style=flat-square&amp;labelColor=1A2030" alt="许可证：GPL-3.0 + MIT"></a>
+  <a href="LICENSES.md"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0%2B_%7C_MIT_%7C_MITNC-5A6778?style=flat-square&amp;labelColor=1A2030" alt="许可证：GPL-3.0+ | MIT | MITNC"></a>
 </p>
 
 <p><a href="README.md"><strong>English</strong></a> | <strong>简体中文</strong></p>
@@ -198,7 +198,11 @@ cd omarchy-android
 | 口袋服务器指南与启动器脚本 | [docs/always-on-home-server.md#简体中文](docs/always-on-home-server.md#简体中文) · [`scripts/home-server-mode.sh`](scripts/home-server-mode.sh) |
 | 维护手册、开发指南与贡献规范 | [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-**许可证与致谢：** Android 应用基于 Caten Hu 的 **[Tiny Container](https://github.com/Cateners/tiny_container)**，沿用 **GPL-3.0-or-later**（[COPYING](apps/android/COPYING)）。共享桌面核心、Termux 运行时、Deck 与本仓原创文档沿用根目录 **[MIT 许可证](LICENSE)**。第三方组件保留各自许可证（[LICENSES.md](LICENSES.md)）。
+**许可证与致谢**　Android 应用基于 Caten Hu 的 [Tiny Container](https://github.com/Cateners/tiny_container)，沿用 [GPL-3.0-or-later](apps/android/COPYING)。[MITNC-1.0](LICENSE-MITNC) 只覆盖[清单](LICENSES.md)中可独立分离的自有原创文档、辅助脚本与测试。桌面、运行时、Deck、构建工具及第三方组件沿用各自许可，原有 [MIT](LICENSE) 授权不变。
+
+我支持开放研究，反对 [Anthropic 于 2026 年 12 月 18 日公布的计划](https://www.anthropic.com/news/expanding-safeguards-ai-research)。该计划从下一代公开版 Opus 起限制用户借助它开展大语言模型预训练研究，内部研究模型却不受同样限制。
+
+MITNC 不向 Anthropic 等被排除方授权，不符合 [OSI 开源定义](https://opensource.org/osd)。独立用户为自己做与 Anthropic 无关的工作时可自选工具，包括 Claude Code，仍须遵守[第 2 条](LICENSE-MITNC#L23-L79)关于向被排除方提供作品的限制。
 
 ---
 

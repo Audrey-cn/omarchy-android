@@ -1,3 +1,18 @@
+Omarchy Android | License scope
+
+Only Audrey-cn's separable original prose and code in the files explicitly
+listed under MITNC-1.0 in LICENSES.md are offered under LICENSE-MITNC.
+Earlier MIT grants remain unchanged. All unlisted material keeps its
+existing terms. Upstream and third-party works, adaptations of those works,
+separately licensed content and material of uncertain ownership are excluded
+even in listed files. Preserve their original terms and notices.
+
+The Android app and all GPL-covered material retain their existing terms.
+The desktop, runtimes, Deck, build tools and packaged components are outside
+the MITNC list. MITNC does not apply to the notices in this file or LICENSES.md.
+
+The following MIT text applies only to the material that remains under MIT.
+
 MIT License
 
 Copyright (c) 2026 Audrey-cn

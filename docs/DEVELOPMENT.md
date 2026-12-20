@@ -108,4 +108,4 @@ App 更新检查读取主仓的 latest Release，版本标签使用 `vX.Y.Z`，�
 
 ## 许可证
 
-迁移不改变各组件原有许可。共享核心、Termux 运行时和 Deck 沿用根 MIT；Android 一体包保留 Tiny Container 的 GPL 声明及第三方依赖声明，详见[许可证说明](../LICENSES.md)。
+Android 一体包保留 Tiny Container 的 GPL 声明。共享核心、Termux 运行时、Deck、构建工具和第三方组件沿用各自原有许可。[MITNC-1.0](../LICENSE-MITNC) 只适用于[许可清单](../LICENSES.md)列明的独立原创部分。
