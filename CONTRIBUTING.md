@@ -54,4 +54,4 @@ Pure documentation changes need link, spelling and rendering checks. Runtime cha
 
 ## Report a bug or device result
 
-Use [the issue forms](https://github.com/Audrey-cn/omarchy-android/issues/new/choose) and search existing issues first. Text steps and logs are useful; a fresh installation or a video is not required to report a problem. For compatibility reports, distinguish a tested result from an assumption and include both working and failing paths. Please be patient and constructive with other contributors.
+Use [the issue forms](https://github.com/Audrey-cn/omarchy-android/issues/new/choose) and search existing issues first. Follow the [device and lock-screen test protocol](docs/device-compatibility-testing.md) for a comparable report. Text steps and logs are useful; a fresh installation or a video is not required to report a problem. For compatibility reports, distinguish a tested result from an assumption and include both working and failing paths. Please be patient and constructive with other contributors.

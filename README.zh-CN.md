@@ -39,7 +39,7 @@
 2. 刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)，选择兼容的 Ubuntu 镜像，点击**下载并安装桌面**。支持暂停续传，也可以导入匹配的 `rootfs.tar.zst`。
 3. 点击**启动桌面**。看到 Sway 桌面和顶栏后，试用悬浮键盘，或按 `Super + Space` 打开应用网格。
 
-[安装与更新](docs/initial-install.md#新用户首次安装) · [真机记录](docs/reports/device-evidence.md) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文)
+[安装与更新](docs/initial-install.md#新用户首次安装) · [真机记录](docs/reports/device-evidence.md) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文) · [社区共测流程与兼容性矩阵](docs/device-compatibility-testing.md)
 
 ---
 
