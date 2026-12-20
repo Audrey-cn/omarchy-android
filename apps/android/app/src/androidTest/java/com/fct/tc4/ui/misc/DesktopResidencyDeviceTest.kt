@@ -53,9 +53,9 @@ class DesktopResidencyDeviceTest {
                     val dump = ParcelFileDescriptor.AutoCloseInputStream(
                         instrumentation.uiAutomation.executeShellCommand("dumpsys activity services ${component.flattenToShortString()}")
                     ).bufferedReader().use { it.readText() }
-                    val expectedHex = "0x${expectedType.toString(16)}"
+                    val expectedHex = "0x${expectedType.toString(16).padStart(8, '0')}"
                     assertTrue("Actual running foreground service type must be $expectedHex",
-                        Regex("foregroundServiceType=(?:${expectedHex}|${expectedType})(?:\\s|$)").containsMatchIn(dump))
+                        Regex("isForeground=true[^\\n]*types=${expectedHex}(?:\\s|$)").containsMatchIn(dump))
                 }
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
                 SystemClock.sleep(3000)
