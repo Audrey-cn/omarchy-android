@@ -82,10 +82,13 @@ class OmarchyKeepAliveService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .build()
-        // API 35+ may reject dataSync after its time budget is exhausted. Do not
-        // turn that OS residency limit into a crash of the desktop process.
+        // An interactive Linux session is not a data transfer. Android 14+ has
+        // a dedicated special-use declaration for this user-visible workload.
+        // Older versions retain the existing dataSync compatibility path.
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
                 startForeground(NOTICE, notice)
@@ -122,7 +125,7 @@ class OmarchyKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w("OmarchyKeepAlive", "Android ended the dataSync residency time budget")
+        Log.w("OmarchyKeepAlive", "Android ended the desktop residency time budget")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
