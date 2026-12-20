@@ -190,6 +190,8 @@ cd omarchy-android
 
 ## 🗺️ Explore, Fork &amp; License
 
+**Want to help?** [Run a wallpaper test without a phone](CONTRIBUTING.md#first-pr), [pick an open starter task](https://github.com/Audrey-cn/omarchy-android/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [share a device result](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml).
+
 | Area | Path |
 | :--- | :--- |
 | Shared desktop scripts, Dock, App Grid, themes &amp; AI launchers | [`core/`](core/) |

@@ -2,6 +2,30 @@
 
 Fork it, make it yours, and share useful improvements. Themes, device compatibility reports, app installers, translations and focused fixes are all welcome. For a larger change—such as another distribution or a new runtime—open a [feature request](https://github.com/Audrey-cn/omarchy-android/issues/new/choose) first so we can agree on scope and maintenance needs. You can experiment freely in your own fork.
 
+## First PR
+
+**没有测试机也能参与。** 在仓库根目录用 Python 3 运行下面的壁纸测试。它使用临时目录和模拟下载，不需要手机、Android SDK 或真实网络。真机反馈请选下面对应的入口，说明哪些项目没测。
+
+Try this offline check from the repository root. It uses Python's standard library, a temporary directory and simulated downloads.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_theme_backgrounds.py' -v
+```
+
+The [wallpaper fixtures](tests/test_theme_backgrounds.py) exercise the [installer](core/bin/omarchy-theme-backgrounds). If the bytes change but the file size stays the same, should a cached image be reused? [Issue #16](https://github.com/Audrey-cn/omarchy-android/issues/16) shows how to reproduce the case. Choose an [open starter task](https://github.com/Audrey-cn/omarchy-android/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) and look for an existing PR before starting. English or Chinese is welcome.
+
+## Device feedback
+
+| What you tested / 测试内容 | Where to report / 反馈入口 |
+| --- | --- |
+| Fresh install or desktop behavior / 安装与桌面 | [Device form](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml) · [Compatibility matrix](https://github.com/Audrey-cn/omarchy-android/issues/9) |
+| Reconnection after locking / 锁屏重连 | [SSH and VNC](https://github.com/Audrey-cn/omarchy-android/issues/10) |
+| Whole-device energy / 整机功耗 | [Wall meter readings](https://github.com/Audrey-cn/omarchy-android/issues/11) |
+| Input or displays / 输入与显示 | [Keyboards, mice and trackpads](https://github.com/Audrey-cn/omarchy-android/issues/12) · [External displays](https://github.com/Audrey-cn/omarchy-android/issues/13) |
+| Share a setup / 展示配置 | [Gallery](https://github.com/Audrey-cn/omarchy-android/issues/14) |
+
+Follow the [testing guide](docs/device-compatibility-testing.md). Pick one matching thread or form. Give exact build versions and separate observations from guesses. Remove account names, serial numbers, private addresses and notifications from any evidence before posting.
+
 ## Find the right part of the project
 
 | Change | Location |
