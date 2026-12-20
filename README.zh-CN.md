@@ -190,6 +190,8 @@ cd omarchy-android
 
 ## 🗺️ 目录导航与许可证
 
+**第一次参与？** [不用手机，先跑壁纸测试](CONTRIBUTING.md#first-pr) · [查看入门任务](https://github.com/Audrey-cn/omarchy-android/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [提交真机结果](https://github.com/Audrey-cn/omarchy-android/issues/new?template=device_report.yml)
+
 | 想了解什么 | 入口 |
 | :--- | :--- |
 | 共享桌面脚本、Dock、应用网格、主题与 AI 启动器 | [`core/`](core/) |
