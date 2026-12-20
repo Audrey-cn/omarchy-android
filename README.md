@@ -39,7 +39,7 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a
 2. Refresh the [image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images), choose a compatible Ubuntu image, then tap **Download and install desktop**. You can pause, resume or import a matching `rootfs.tar.zst`.
 3. Tap **Launch desktop**. Look for the Sway desktop and top bar, then try the floating keyboard or press `Super + Space` to open the app grid.
 
-[Installation and updates](docs/initial-install.md#english) · [Device tests](docs/reports/device-evidence.md) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english)
+[Installation and updates](docs/initial-install.md#english) · [Device tests](docs/reports/device-evidence.md) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english) · [Community testing protocol and compatibility matrix](docs/device-compatibility-testing.md)
 
 ---
 

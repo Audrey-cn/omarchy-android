@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Both successful and unsuccessful results help. Report only what you tested; use “not tested” for everything else. A compatibility report describes this device and build, not all models or Android versions.
+        Follow the [community testing protocol](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/device-compatibility-testing.md). Both successful and unsuccessful results help. Report only what you tested; use “not tested” for everything else. A compatibility report describes this device and build, not all models or Android versions.
         成功和失败都值得记录。请只填写实际测试过的内容，其余写“未测”；结果只代表所列设备与构建。请先清除证据中的个人信息。
   - type: input
     id: device
@@ -45,7 +45,9 @@ body:
       description: Mark each item PASS, FAIL or NOT TESTED and add observations. Include exact errors or settings needed to make a feature work.
       value: |
         - Install/import:
-        - Desktop startup and restart:
+        - Desktop startup:
+        - Terminal command before restart:
+        - Desktop restart and terminal command afterwards:
         - Display, rotation and scaling:
         - Touch and floating keyboard:
         - Android IME / Chinese or voice input:
@@ -64,10 +66,13 @@ body:
         Optional. Try a fresh connection while the phone is still locked. Mark SSH and VNC separately. Remove addresses, keys, passwords and tokens.
         选填。请在手机仍锁屏时尝试新连接，分别记录 SSH 和 VNC。请移除地址、密钥、密码与令牌。
       placeholder: |
-        Before locking / 锁屏前已连通的服务
-        Minutes locked, power and network / 锁屏分钟数、充电和网络状态
-        SSH and VNC while locked / 锁屏中分别记录 SSH、VNC 成功、失败或未测
-        After unlocking / 解锁后重试结果
+        Service/launcher and awake baseline / 服务、启动器与亮屏对照
+        Idle target and actual seconds; no probes, keyguard type, screen off at start/end, debugger state / 静置目标与实际秒数、无轮询、锁屏类型、开始与结束熄屏、调试连接状态
+        Power, battery policy, network path / 供电、电池策略、网络路线
+        Fresh SSH transport/auth/command / SSH 新建连接、认证、命令
+        Fresh VNC transport/auth/frame/input / VNC 新建连接、认证、画面、输入
+        Elapsed and error stage / 耗时与失败阶段
+        After unlocking without restart / 解锁后不重启重试
         Manual recovery (if any) / 手动恢复步骤（如有）
   - type: textarea
     id: evidence
