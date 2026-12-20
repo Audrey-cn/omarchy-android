@@ -12,7 +12,7 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.fct.tc4.ui.main.MainActivity
+import com.fct.tc4.ui.page.DesktopSetupActivity
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -45,7 +45,7 @@ class DesktopResidencyDeviceTest {
             else if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         if (Build.VERSION.SDK_INT >= 29) assertTrue(serviceInfo.foregroundServiceType and expectedType != 0)
         assertFalse("Start only with a fresh isolated service", foreground())
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(DesktopSetupActivity::class.java).use { scenario ->
             try {
                 scenario.onActivity { activity -> activity.startForegroundService(intent) }
                 waitFor("Desktop foreground service failed to start") { foreground() }
