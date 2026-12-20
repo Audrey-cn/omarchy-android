@@ -71,7 +71,22 @@ omarchy-component-update status --json
 
 ---
 
-## 5. 专题文档索引
+## 5. 独立真机验收包
+
+`build-android.yml` 生成 `com.omarchy.android.acceptance` 和指向它的 `com.omarchy.android.acceptance.test`，两者必须签名一致。使用同一次构建的这两个 APK，确认目标包后再安装至测试设备。设备测试不需要覆盖正式 APK。默认测试只检查独立包身份；明确传入参数才运行服务或镜像测试。
+
+桌面驻留服务的短时生命周期验证：
+
+```bash
+adb -s "$ANDROID_SERIAL" shell am instrument -w \
+  -e class com.fct.tc4.ui.misc.DesktopResidencyDeviceTest \
+  -e desktopResidencyAcceptance true \
+  com.omarchy.android.acceptance.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+这个测试在独立应用中启动实际桌面驻留服务，检查运行时服务类型，短时退到后台并验证停止。不会下载镜像或创建 Linux guest。独立测试包的全新安装、现有配置及清理范围需在同一设备上确认。设备通过此短测也不能代替整夜在线、SSH/VNC 或真实 16 KiB 设备验收。
+
+## 6. 专题文档索引
 
 - 架构与双运行栈设计：[ARCHITECTURE.md](ARCHITECTURE.md)
 - 本地开发、构建与提交规范：[DEVELOPMENT.md](DEVELOPMENT.md)

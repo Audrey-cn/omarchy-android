@@ -21,6 +21,8 @@ Choose one SSH route. The default is OpenSSH on `8022`, reachable via a trusted 
 
 ### Android / OEM anti-sleep checklist
 
+On Android 14 and later, the active desktop uses a user-visible special-use foreground service; the ongoing desktop notification has a stop action. Android 15 and later restrict background `dataSync` services to a shared six-hour budget per day, so image downloads remain separate from the interactive desktop session. Android and vendor power/process restrictions can still interrupt a session. [Service types](https://developer.android.com/develop/background-work/services/fgs/service-types) · [Foreground service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout)
+
 - For a plugged-in foreground session, **Developer options → Stay awake** can keep the screen on. Dim it and record the display state. Run the [lock-screen test](#lock-screen-test) separately with the display off. [Android developer options](https://developer.android.com/studio/debug/dev-options)
 - If your ROM restricts background activity, check **Recents** locking, battery optimization, notifications and auto-start for the host you chose (Omarchy Android or Termux), any external X11 app and the Android Tailscale app if used. Recheck after ROM updates.
 - If processes keep disappearing on **Android 12+**, review phantom process restrictions. The following optional changes affect the whole device. Check the existing value before changing it. Some ROMs provide **Developer options → Disable child process restrictions**. On supported Android 12L/13 and later builds the ADB equivalent is
@@ -124,6 +126,8 @@ Close the viewer and disconnect SSH. Press **Ctrl+C** in the tunnel terminal, th
 SSH 选一条路径即可。默认 OpenSSH 用 `8022`，可经可信局域网或 Android 版 Tailscale 连接。若使用 guest 内的 Tailscale SSH，按[单独的登录步骤](#clash--flclash-vpn-共存与-tailscale-登录)连接 `22`。两条路径都**默认关闭 VNC**。
 
 ### Android / 厂商系统防休眠清单
+
+Android 14 及以上版本，用户主动启动的桌面会话使用 `specialUse` 前台服务，并提供持续可见的停止入口。Android 15 起后台 `dataSync` 服务每天共享累计六小时的额度，因此镜像下载与持续交互的桌面会话采用不同的服务类型。系统和厂商的电源、进程管理限制仍可能中断会话。[服务类型](https://developer.android.com/develop/background-work/services/fgs/service-types) · [前台服务超时](https://developer.android.com/develop/background-work/services/fgs/timeout)
 
 - 插电前台运行时，可打开「开发者选项 → 充电时保持唤醒」，降低亮度并记录屏幕状态。另行[测试锁屏重连](#锁屏重连测试)时应确认已经熄屏。[Android 开发者选项](https://developer.android.com/studio/debug/dev-options)
 - 若系统限制后台活动，检查所用宿主（Omarchy Android 或 Termux）、外部 X11 和 Android 版 Tailscale（如使用）的最近任务锁定、电池优化、通知与自启动设置。系统更新后重新检查。

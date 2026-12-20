@@ -48,6 +48,8 @@ tasks.named("preBuild") { dependsOn(checkInstallerInputs) }
 
 android {
     namespace = "com.fct.tc4"
+    // Device acceptance tests must never target the installed production application.
+    testBuildType = "acceptance"
     compileSdk = 37
 
     defaultConfig {

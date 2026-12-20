@@ -24,7 +24,9 @@ import java.util.concurrent.TimeUnit
 class InitialDesktopDeviceTest {
     private fun context(): Context {
         assumeTrue(InstrumentationRegistry.getArguments().getString("initialImageAcceptance") == "true")
-        return InstrumentationRegistry.getInstrumentation().targetContext
+        return InstrumentationRegistry.getInstrumentation().targetContext.also {
+            assertEquals("com.omarchy.android.acceptance", it.packageName)
+        }
     }
     private fun workspace(context: Context) = File(context.filesDir, "initial-desktop-device-acceptance")
     private fun image(context: Context) = InitialImageRepository.available(context).first {

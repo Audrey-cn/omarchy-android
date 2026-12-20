@@ -48,7 +48,7 @@ class AndroidReleaseWorkflowTests(unittest.TestCase):
             "pathlib.Path(" + repr(str(invocation)) + ").write_text(json.dumps(sys.argv[1:]))\n")
         self.run_step("Assemble", {})
         self.assertEqual(json.loads(invocation.read_text()), [
-            "testDebugUnitTest", "assembleRelease", "assembleDebugAndroidTest", "assembleAcceptance", "--no-daemon"])
+            "testAcceptanceUnitTest", "assembleRelease", "assembleAcceptanceAndroidTest", "assembleAcceptance", "--no-daemon"])
 
     def test_ci_verifies_release_debuggability_and_copies_its_verified_receipt(self):
         scripts = self.root / "scripts"

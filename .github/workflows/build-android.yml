@@ -53,7 +53,7 @@ jobs:
           OMARCHY_ANDROID_TEST_KEYSTORE_PASSWORD: ${{ github.repository == 'Audrey-cn/omarchy-android' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.OMARCHY_ANDROID_TEST_KEYSTORE_PASSWORD || '' }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease assembleDebugAndroidTest assembleAcceptance --no-daemon
+          ./gradlew testAcceptanceUnitTest assembleRelease assembleAcceptanceAndroidTest assembleAcceptance --no-daemon
       - name: Verify online installer layout, native libraries, certificate and version
         run: |
           python3 ../../scripts/android-build.py verify --delivery online-installer --require-non-debuggable --apk app/build/outputs/apk/release/app-release.apk --metadata "$OMARCHY_ANDROID_BUILD_METADATA" --build-tools "$ANDROID_SDK_ROOT/build-tools/36.0.0"
@@ -76,6 +76,14 @@ jobs:
           if normal["certificateSha256"] != acceptance["certificateSha256"]:
               raise SystemExit("Acceptance APK must use the normal APK signing certificate")
           PY
+      - name: Verify instrumentation targets only the isolated package
+        run: |
+          test_apk=(app/build/outputs/apk/androidTest/acceptance/*.apk)
+          test "${#test_apk[@]}" -eq 1
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt" dump xmltree "${test_apk[0]}" AndroidManifest.xml | grep -E 'android:targetPackage.*="com\.omarchy\.android\.acceptance"'
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "${test_apk[0]}" > "$RUNNER_TEMP/acceptance-test-cert.txt"
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/acceptance/app-acceptance.apk > "$RUNNER_TEMP/acceptance-app-cert.txt"
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/acceptance-app-cert.txt") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/acceptance-test-cert.txt")
       - name: Check packaged ELF load alignment (report the pinned legacy Tiny ARM32 loader)
         run: |
           python3 ../../scripts/check-native-alignment.py --allow-legacy-tiny \
@@ -99,7 +107,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OmarchyAndroid-device-tests${{ steps.android-build.outputs.artifact_suffix }}
-          path: apps/android/app/build/outputs/apk/androidTest/debug/*.apk
+          path: apps/android/app/build/outputs/apk/androidTest/acceptance/*.apk
           if-no-files-found: error
       - name: Remove runner signing key
         if: always()

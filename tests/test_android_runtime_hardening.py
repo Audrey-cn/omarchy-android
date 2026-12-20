@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 from test_android_qa_regressions import kotlin_tools
 
@@ -26,6 +27,24 @@ def function(source, signature):
 
 
 class RuntimeOwnershipTests(unittest.TestCase):
+    def test_desktop_residency_does_not_share_android_15_data_sync_budget(self):
+        manifest = ET.parse(ROOT / "apps/android/app/src/main/AndroidManifest.xml").getroot()
+        ns = "{http://schemas.android.com/apk/res/android}"
+        permissions = {entry.get(ns + "name") for entry in manifest.findall("uses-permission")}
+        self.assertIn("android.permission.FOREGROUND_SERVICE_SPECIAL_USE", permissions)
+        services = {entry.get(ns + "name"): entry for entry in manifest.findall("application/service")}
+        keepalive = services[".ui.misc.OmarchyKeepAliveService"]
+        types = set(keepalive.get(ns + "foregroundServiceType").split("|"))
+        self.assertEqual(types, {"dataSync", "specialUse"})
+        self.assertEqual(keepalive.get(ns + "exported"), "false")
+        self.assertEqual(keepalive.find("property").get(ns + "name"),
+                         "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE")
+        self.assertIn("user-started interactive Linux desktop session", keepalive.find("property").get(ns + "value"))
+        self.assertEqual(services[".install.DesktopInstallService"].get(ns + "foregroundServiceType"), "dataSync")
+        source = (JAVA / "ui/misc/OmarchyKeepAliveService.kt").read_text()
+        self.assertRegex(source, r"if \(Build.VERSION.SDK_INT >= 34\) \{\s+startForeground\(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE\)")
+        self.assertRegex(source, r"else if \(Build.VERSION.SDK_INT >= 29\) \{\s+startForeground\(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC\)")
+
     def test_keepalive_holds_and_releases_important_xserver_binding(self):
         source = (JAVA / "ui/misc/OmarchyKeepAliveService.kt").read_text()
         self.assertIn("CmdEntryPointService::class.java", source)
