@@ -95,15 +95,24 @@ def download(row):
 def install(theme, row, store=STORE):
     target = store / theme / row["name"]
     if target.is_file() and target.stat().st_size == row["size"]:
-        return target
+        digest = hashlib.sha256()
+        with target.open("rb") as cached:
+            for chunk in iter(lambda: cached.read(65536), b""):
+                digest.update(chunk)
+        if digest.hexdigest() == row["sha256"]:
+            return target
     target.parent.mkdir(parents=True, exist_ok=True)
     data = download(row)
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        tmp.write(data)
-        tmp.flush()
-        os.fsync(tmp.fileno())
-    os.chmod(tmp.name, 0o644)
-    os.replace(tmp.name, target)
+    tmp = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.chmod(tmp.name, 0o644)
+        os.replace(tmp.name, target)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return target
 
 
