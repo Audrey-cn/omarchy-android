@@ -58,6 +58,29 @@ class FetcherTests(unittest.TestCase):
         self.row = dict(name="0-a.webp", asset="t__0-a.webp", size=len(self.data),
                         sha256=hashlib.sha256(self.data).hexdigest())
 
+    def test_only_verified_cache_hits_skip_download(self):
+        target = self.store / "t" / self.row["name"]
+        target.parent.mkdir(parents=True)
+        for cached, calls in [(self.data, 0), (b"x" * len(self.data), 1), (b"short", 1)]:
+            with self.subTest(cached=cached):
+                target.write_bytes(cached)
+                with patch.object(self.tool, "download", return_value=self.data) as download:
+                    self.assertEqual(self.tool.install("t", self.row, self.store), target)
+                self.assertEqual(download.call_count, calls)
+                self.assertEqual(target.read_bytes(), self.data)
+                self.assertEqual(list(target.parent.iterdir()), [target])
+
+    def test_failed_replace_preserves_cached_file_and_removes_temporary_file(self):
+        target = self.store / "t" / self.row["name"]
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"short")
+        with patch.object(self.tool, "download", return_value=self.data), \
+                patch.object(self.tool.os, "replace", side_effect=OSError("replace failed")):
+            with self.assertRaisesRegex(OSError, "replace failed"):
+                self.tool.install("t", self.row, self.store)
+        self.assertEqual(target.read_bytes(), b"short")
+        self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_mirror_mismatch_falls_back_to_official_and_installs_atomically(self):
         calls = []
 
