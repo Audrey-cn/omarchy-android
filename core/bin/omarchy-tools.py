@@ -33,9 +33,9 @@ ACTIONS = {
 
 def recording():
     lock = HOME / STATE / "capture.lock"
-    if not lock.is_file() or lock.is_symlink():
-        return False
     try:
+        if not lock.is_file() or lock.is_symlink():
+            return False
         with lock.open("rb") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -43,6 +43,16 @@ def recording():
     except OSError:
         pass
     return False
+
+
+def camera_available():
+    # Android protects /dev with SELinux. Even stat() can raise PermissionError.
+    if os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app":
+        return False
+    try:
+        return Path("/dev/video0").is_char_device() and os.access("/dev/video0", os.R_OK)
+    except OSError:
+        return False
 
 
 def routes(english=False):
@@ -57,7 +67,7 @@ def routes(english=False):
             del result[RECORD + name]
     else:
         del result[RECORD + "stop"]
-        if not Path("/dev/video0").is_char_device() or not os.access("/dev/video0", os.R_OK):
+        if not camera_available():
             del result[RECORD + "webcam"]
     if not shutil.which("localsend"):
         for kind in ("clipboard", "file", "folder", "receive"):
@@ -521,7 +531,7 @@ class Tools:
             return self.stop_recording()
         extra = []
         if mode == "webcam":
-            if not Path("/dev/video0").is_char_device():
+            if not camera_available():
                 return self.info(tr("Ubuntu 无法访问 V4L2 摄像头，未录制", "No accessible V4L2 camera. Recording not started."))
             extra += ["-f", "v4l2", "-i", "/dev/video0"]
         audio = []

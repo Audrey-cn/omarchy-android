@@ -35,8 +35,18 @@ def desktop_theme():
     return runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-theme-engine.py"))
 
 
+# A panel is a short-lived window. Resolve its UI language once at startup,
+# separately from the chosen regional date and number formats.
+UI_LANGUAGE = "zh-CN"
+
+
+def tr(zh, en):
+    return en if UI_LANGUAGE == "en" else zh
+
+
 if __name__ == "__main__":
     environment = desktop_theme()["desktop_env"](os.environ)
+    UI_LANGUAGE = desktop_theme()["desktop_language"]()
     if "LC_ALL" not in environment:
         os.environ.pop("LC_ALL", None)
     os.environ.update(environment)
@@ -82,14 +92,14 @@ def detect_ubuntu_mirror(sources_path="/etc/apt/sources.list"):
 
 def switch_ubuntu_mirror(mode, sources_path="/etc/apt/sources.list"):
     if mode not in UBUNTU_MIRRORS:
-        raise ValueError("未知的 Ubuntu 软件源")
+        raise ValueError(tr("未知的 Ubuntu 软件源", "Unknown Ubuntu mirror"))
     base = UBUNTU_MIRRORS[mode].encode("ascii")
     with open(sources_path, "rb") as source:
         original = source.read()
         permissions = stat.S_IMODE(os.fstat(source.fileno()).st_mode)
     updated, count = UBUNTU_PORTS_ENTRY.subn(lambda match: match[1] + base + match[3], original)
     if not count:
-        raise ValueError("sources.list 中没有 ubuntu-ports 条目")
+        raise ValueError(tr("sources.list 中没有 ubuntu-ports 条目", "No ubuntu-ports entry in sources.list"))
     if updated == original:
         return
     temporary = None
@@ -110,16 +120,16 @@ def switch_ubuntu_mirror(mode, sources_path="/etc/apt/sources.list"):
 
 def download_mirror_prefix(value):
     if not isinstance(value, str):
-        raise ValueError("请输入有效的 https:// 镜像前缀")
+        raise ValueError(tr("请输入有效的 https:// 镜像前缀", "Enter a valid HTTPS mirror prefix"))
     value = value.strip()
     parsed = urlsplit(value)
     if (any(char.isspace() or ord(char) < 32 for char in value)
             or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
             or parsed.password is not None or "?" in value or "#" in value or "\\" in value):
-        raise ValueError("请输入有效的 https:// 镜像前缀，不含账号、查询参数或片段")
+        raise ValueError(tr("请输入有效的 https:// 镜像前缀，不含账号、查询参数或片段", "Enter an HTTPS mirror prefix without credentials, a query or a fragment"))
     # Accessing port also rejects malformed values such as :abc or :99999.
     if parsed.port == 0:
-        raise ValueError("镜像端口必须介于 1 到 65535")
+        raise ValueError(tr("镜像端口必须介于 1 到 65535", "Mirror port must be between 1 and 65535"))
     return value.rstrip("/") + "/"
 
 
@@ -230,6 +240,15 @@ def launch_bg(cmd):
     }
     subprocess.Popen(cmd, shell=True, env=desktop_theme()["desktop_env"](env), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def update_hint(text, columns):
+    """Keep longer English explanations within the update card and dialog."""
+    label = Gtk.Label(label=text, xalign=0)
+    if UI_LANGUAGE == "en":
+        label.set_line_wrap(True)
+        label.set_max_width_chars(columns)
+    return label
 
 
 class OmarchyPanel(Gtk.Window):
@@ -419,7 +438,7 @@ class OmarchyPanel(Gtk.Window):
         elif mode == "update":
             self.build_update()
         else:
-            self.add_title("Omarchy 面板")
+            self.add_title(tr("Omarchy 面板", "Omarchy panel"))
 
         self.connect("key-press-event", self.on_key)
         self.connect("destroy", Gtk.main_quit)
@@ -449,7 +468,7 @@ class OmarchyPanel(Gtk.Window):
 
     def build_calendar(self):
         self.set_size_request(320, -1)
-        self.add_title("󰃭  日历 (Calendar)")
+        self.add_title(tr("󰃭  日历 (Calendar)", "󰃭  Calendar"))
         cal = Gtk.Calendar()
         cal.set_display_options(
             Gtk.CalendarDisplayOptions.SHOW_HEADING
@@ -460,20 +479,20 @@ class OmarchyPanel(Gtk.Window):
 
     def build_audio(self):
         self.set_size_request(310, -1)
-        self.add_title("󰕾  音频控制 (Audio)")
+        self.add_title(tr("󰕾  音频控制 (Audio)", "󰕾  Audio"))
         cur_vol = 60
         out = sh("pactl get-sink-volume @DEFAULT_SINK@")
         m = re.search(r"(\d+)%", out)
         if m:
             cur_vol = min(150, int(m.group(1)))
-        lbl = self.add_row(f"主音量: {cur_vol}%")
+        lbl = self.add_row(tr(f"主音量: {cur_vol}%", f"Volume: {cur_vol}%"))
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 120, 5)
         scale.set_value(cur_vol)
         scale.set_draw_value(False)
 
         def on_vol(s):
             v = int(s.get_value())
-            lbl.set_text(f"主音量: {v}%")
+            lbl.set_text(tr(f"主音量: {v}%", f"Volume: {v}%"))
             launch_bg(f"pactl set-sink-volume @DEFAULT_SINK@ {v}%; /usr/local/bin/omarchy_session.py signal waybar 8")
 
         scale.connect("value-changed", on_vol)
@@ -483,7 +502,7 @@ class OmarchyPanel(Gtk.Window):
             launch_bg("pactl set-sink-mute @DEFAULT_SINK@ toggle; /usr/local/bin/omarchy_session.py signal waybar 8")
             Gtk.main_quit()
 
-        self.add_btn("󰝟  静音 / 取消静音", on_mute)
+        self.add_btn(tr("󰝟  静音 / 取消静音", "󰝟  Mute / unmute"), on_mute)
 
     def detect_display(self):
         out_name, pw, ph, cur_scale = "X11-1", 2336, 1080, 1.25
@@ -534,7 +553,7 @@ class OmarchyPanel(Gtk.Window):
     def build_monitor(self):
         self.set_size_request(360, -1)
         self._out_name, self._pw, self._ph, self._ar, self._cur_scale, self._rec = self.detect_display()
-        self.add_title("󰃠  显示与缩放 (Monitor)")
+        self.add_title(tr("󰃠  显示与缩放 (Monitor)", "󰃠  Display and scaling"))
         self.mon_info = self.add_row("")
         self.mon_logical = self.add_row("", dim=True)
 
@@ -554,7 +573,7 @@ class OmarchyPanel(Gtk.Window):
         b_dec = Gtk.Button(label="− 0.05x")
         b_dec.get_style_context().add_class("om-btn")
         b_dec.connect("clicked", lambda _: self.apply_scale(self._cur_scale - 0.05))
-        b_rec = Gtk.Button(label=f"恢复推荐 ({self._rec:g}x)")
+        b_rec = Gtk.Button(label=tr(f"恢复推荐 ({self._rec:g}x)", f"Reset ({self._rec:g}x)"))
         b_rec.get_style_context().add_class("om-btn")
         b_rec.connect("clicked", lambda _: self.apply_scale(self._rec))
         b_inc = Gtk.Button(label="+ 0.05x")
@@ -566,7 +585,7 @@ class OmarchyPanel(Gtk.Window):
         self.box.pack_start(fbox, False, False, 0)
 
         # Symmetrical R-corner safe margin slider for Waybar (0-64px)
-        self.inset_title = self.add_row("圆角屏安全边距 (状态栏左右内缩): 30 px", dim=True)
+        self.inset_title = self.add_row(tr("圆角屏安全边距 (状态栏左右内缩): 30 px", "Bar inset for rounded screens: 30 px"), dim=True)
         sbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.inset_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 64, 2)
         self.inset_scale.set_draw_value(False)
@@ -574,7 +593,7 @@ class OmarchyPanel(Gtk.Window):
         self._inset_syncing = False
         def _on_inset_changed(scale):
             val = int(round(scale.get_value()))
-            self.inset_title.set_text(f"圆角屏安全边距 (状态栏左右内缩): {val} px")
+            self.inset_title.set_text(tr(f"圆角屏安全边距 (状态栏左右内缩): {val} px", f"Bar inset for rounded screens: {val} px"))
         def _on_inset_commit(scale, _event=None):
             if not self._inset_syncing:
                 self.apply_bar_inset(int(round(scale.get_value())))
@@ -582,7 +601,7 @@ class OmarchyPanel(Gtk.Window):
         self.inset_scale.connect("value-changed", _on_inset_changed)
         self.inset_scale.connect("button-release-event", _on_inset_commit)
         self.inset_scale.connect("key-release-event", _on_inset_commit)
-        b_apply_inset = Gtk.Button(label="应用")
+        b_apply_inset = Gtk.Button(label=tr("应用", "Apply"))
         b_apply_inset.get_style_context().add_class("om-btn")
         b_apply_inset.connect("clicked", lambda _: self.apply_bar_inset(int(round(self.inset_scale.get_value()))))
         sbox.pack_start(self.inset_scale, True, True, 0)
@@ -596,19 +615,29 @@ class OmarchyPanel(Gtk.Window):
             desktop_theme()["save_bar_setting"]("inset", str(px))
         except (OSError, ValueError) as exc:
             self.refresh_monitor_ui()
-            self.inset_title.set_text(str(exc) if isinstance(exc, ValueError) else "无法保存顶栏边距，请检查配置目录")
+            if isinstance(exc, ValueError):
+                message = {
+                    "已有自定义顶栏偏好，未覆盖原文件": "Custom bar preference left unchanged",
+                    "顶栏配置由用户管理，请在 Waybar 配置中调整": "Set the inset in your custom Waybar config",
+                    "不支持这个顶栏选项": "Unsupported bar option",
+                }.get(str(exc), str(exc))
+                self.inset_title.set_text(tr(str(exc), message))
+            else:
+                self.inset_title.set_text(tr("无法保存顶栏边距，请检查配置目录", "Cannot save inset. Check the config directory."))
             return
         self.refresh_monitor_ui()
         try:
             subprocess.Popen(["/usr/local/bin/launch-waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
-            self.inset_title.set_text("边距已保存，顶栏启动失败，请重新打开桌面")
+            self.inset_title.set_text(tr("边距已保存，顶栏启动失败，请重新打开桌面", "Inset saved. Reopen the desktop to restart the bar."))
 
     def refresh_monitor_ui(self):
         lw = int(round(self._pw / self._cur_scale))
         lh = int(round(self._ph / self._cur_scale))
-        self.mon_info.set_text(f"屏幕: {self._pw} × {self._ph} ({self._ar}) · 当前 {self._cur_scale:g}x")
-        self.mon_logical.set_text(f"等效逻辑分辨率: {lw} × {lh} · 推荐 {self._rec:g}x (★)")
+        self.mon_info.set_text(tr(f"屏幕: {self._pw} × {self._ph} ({self._ar}) · 当前 {self._cur_scale:g}x",
+                                  f"Display: {self._pw} × {self._ph} ({self._ar}) · {self._cur_scale:g}x"))
+        self.mon_logical.set_text(tr(f"等效逻辑分辨率: {lw} × {lh} · 推荐 {self._rec:g}x (★)",
+                                     f"Logical: {lw} × {lh} · Suggested {self._rec:g}x (★)"))
         for sc, b in self.scale_btns.items():
             bsc = b.get_style_context()
             bsc.remove_class("om-btn")
@@ -622,12 +651,12 @@ class OmarchyPanel(Gtk.Window):
             pass
         self._inset_syncing = True
         self.inset_scale.set_value(cur_inset)
-        self.inset_title.set_text(f"圆角屏安全边距 (状态栏左右内缩): {cur_inset} px")
+        self.inset_title.set_text(tr(f"圆角屏安全边距 (状态栏左右内缩): {cur_inset} px", f"Bar inset for rounded screens: {cur_inset} px"))
         self._inset_syncing = False
 
     def build_network(self):
         self.set_size_request(340, -1)
-        self.add_title("󰖩  网络状态 (Network)")
+        self.add_title(tr("󰖩  网络状态 (Network)", "󰖩  Network"))
         host = load_host_status()
         wlan_ip = get_iface_ip("wlan0")
         cell_ip = ""
@@ -642,39 +671,47 @@ class OmarchyPanel(Gtk.Window):
         proxy_ok = sh("bash -c '</dev/tcp/127.0.0.1/18888' && echo OK") == "OK"
 
         if wlan_ip:
-            ssid = host.get("wifi_ssid") or "已连接"
+            ssid = host.get("wifi_ssid") or tr("已连接", "Connected")
             spd = host.get("wifi_speed") or ""
             rssi = host.get("wifi_rssi") or ""
             extra = " · ".join([x for x in (spd, rssi) if x])
             self.add_row(f"Wi-Fi: {ssid}")
-            self.add_row(f"局域网 IP: {wlan_ip}" + (f" ({extra})" if extra else ""), dim=True)
+            self.add_row(tr(f"局域网 IP: {wlan_ip}", f"Local IP: {wlan_ip}") + (f" ({extra})" if extra else ""), dim=True)
         else:
-            self.add_row("Wi-Fi: 未连接", dim=True)
+            self.add_row(tr("Wi-Fi: 未连接", "Wi-Fi: Disconnected"), dim=True)
 
         if cell_ip:
-            self.add_row(f"移动数据: 已连接 ({cell_ip})", dim=True)
-        self.add_row(f"USB 代理隧道: {'已连接 (127.0.0.1:18888)' if proxy_ok else '未连接'}", dim=not proxy_ok)
+            self.add_row(tr(f"移动数据: 已连接 ({cell_ip})", f"Mobile data: Connected ({cell_ip})"), dim=True)
+        status = tr("已连接", "Connected") + " (127.0.0.1:18888)" if proxy_ok else tr("未连接", "Disconnected")
+        self.add_row(tr("USB 代理隧道: ", "USB proxy: ") + status, dim=not proxy_ok)
 
-        self.add_btn("󰖩  切换 Wi-Fi (打开系统 Wi-Fi 设置)", lambda _: (send_host_action("wifi_settings"), Gtk.main_quit()))
-        self.add_btn("󰑓  刷新状态栏网络状态", lambda _: (send_host_action("refresh_status"), launch_bg("/usr/local/bin/omarchy_session.py signal waybar 7"), Gtk.main_quit()))
+        self.add_btn(tr("󰖩  切换 Wi-Fi (打开系统 Wi-Fi 设置)", "󰖩  Open Wi-Fi settings"),
+                     lambda _: (send_host_action("wifi_settings"), Gtk.main_quit()))
+        self.add_btn(tr("󰑓  刷新状态栏网络状态", "󰑓  Refresh network status"),
+                     lambda _: (send_host_action("refresh_status"), launch_bg("/usr/local/bin/omarchy_session.py signal waybar 7"), Gtk.main_quit()))
 
     def build_bluetooth(self):
         self.set_size_request(340, -1)
-        self.add_title("󰂯  蓝牙与外设管理 (Bluetooth)")
+        self.add_title(tr("󰂯  蓝牙与外设管理 (Bluetooth)", "󰂯  Bluetooth and devices"))
         host = load_host_status()
         bt_on = bool(host.get("bt_enabled", True))
         m15 = sh("grep -q 'M15' /proc/bus/input/devices && echo '已连接 (evdev 已接管)' || echo '未检测到'")
         rot = sh("cat /root/.config/omarchy/touchpad-rotation 2>/dev/null || echo 0")
-        self.add_row(f"系统蓝牙状态: {'已开启 (ON)' if bt_on else '已关闭 (OFF)'}")
-        self.add_row(f"外接键盘/触控板: {m15}", dim=True)
-        self.add_row(f"触控板旋转角度: {rot}°", dim=True)
+        state = tr("已开启 (ON)", "On") if bt_on else tr("已关闭 (OFF)", "Off")
+        self.add_row(tr("系统蓝牙状态: ", "Bluetooth: ") + state)
+        device = {"已连接 (evdev 已接管)": "Connected (evdev)", "未检测到": "Not detected"}.get(m15, m15)
+        self.add_row(tr(f"外接键盘/触控板: {m15}", f"Keyboard/touchpad: {device}"), dim=True)
+        self.add_row(tr(f"触控板旋转角度: {rot}°", f"Touchpad rotation: {rot}°"), dim=True)
         self.add_btn(
-            "󰂲  关闭系统蓝牙" if bt_on else "󰂯  开启系统蓝牙",
+            tr("󰂲  关闭系统蓝牙", "󰂲  Turn Bluetooth off") if bt_on else tr("󰂯  开启系统蓝牙", "󰂯  Turn Bluetooth on"),
             lambda _: (send_host_action("bt_disable" if bt_on else "bt_enable"), Gtk.main_quit())
         )
-        self.add_btn("󰂰  扫描 / 配对新设备 (系统蓝牙)", lambda _: (send_host_action("bt_settings"), Gtk.main_quit()))
-        self.add_btn("  修饰键与按键冲突设置", lambda _: (launch_bg("GDK_BACKEND=wayland /usr/local/bin/omarchy-panel keyboard"), Gtk.main_quit()))
-        self.add_btn("󰑐  切换触控板方向 (0/90/180/270°)", lambda _: (launch_bg("python3 -c \"p='/root/.config/omarchy/touchpad-rotation'; c=int(open(p).read().strip()) if __import__('os').path.exists(p) else 0; n={0:90,90:270,270:180,180:0}.get(c,0); open(p,'w').write(str(n))\""), Gtk.main_quit()))
+        self.add_btn(tr("󰂰  扫描 / 配对新设备 (系统蓝牙)", "󰂰  Find or pair a device"),
+                     lambda _: (send_host_action("bt_settings"), Gtk.main_quit()))
+        self.add_btn(tr("  修饰键与按键冲突设置", "  Modifiers and key conflicts"),
+                     lambda _: (launch_bg("GDK_BACKEND=wayland /usr/local/bin/omarchy-panel keyboard"), Gtk.main_quit()))
+        self.add_btn(tr("󰑐  切换触控板方向 (0/90/180/270°)", "󰑐  Rotate touchpad (0/90/180/270°)"),
+                     lambda _: (launch_bg("python3 -c \"p='/root/.config/omarchy/touchpad-rotation'; c=int(open(p).read().strip()) if __import__('os').path.exists(p) else 0; n={0:90,90:270,270:180,180:0}.get(c,0); open(p,'w').write(str(n))\""), Gtk.main_quit()))
 
     def load_mod_cfg(self):
         cfg = {"mode": "super+alt", "caps_as_super": False}
@@ -703,17 +740,18 @@ class OmarchyPanel(Gtk.Window):
         except Exception:
             pass
 
-        self.add_title("  键盘主修饰键与冲突检测 (Keyboard & Modifier)")
-        env_txt = "Root 硬件接管 (omarchy-keygrab 运行中)" if self.has_keygrab else "非 Root 模式 (Sway 原生接管)"
-        self.add_row(f"当前键盘链路: {env_txt}", dim=True)
+        self.add_title(tr("  键盘主修饰键与冲突检测 (Keyboard & Modifier)", "  Keyboard modifiers and conflicts"))
+        env_txt = (tr("Root 硬件接管 (omarchy-keygrab 运行中)", "Root (omarchy-keygrab running)")
+                   if self.has_keygrab else tr("非 Root 模式 (Sway 原生接管)", "Non-root (native Sway)"))
+        self.add_row(tr(f"当前键盘链路: {env_txt}", f"Keyboard input: {env_txt}"), dim=True)
 
         # 1. Primary Modifier Mode Buttons
-        self.add_row("1. 选择主功能修饰键 (点击立即生效，无需重启):")
+        self.add_row(tr("1. 选择主功能修饰键 (点击立即生效，无需重启):", "1. Choose a modifier. Changes apply immediately."))
         self.mode_btns = {}
         modes = [
-            ("super+alt", "Super + Alt 双主修饰键 (便携键盘推荐)"),
-            ("super", "仅 Super (原版 Omarchy · 释放 Alt 给终端/IDE)"),
-            ("alt", "仅 Alt (适合无 Super/Win 键的迷你键盘)"),
+            ("super+alt", tr("Super + Alt 双主修饰键 (便携键盘推荐)", "Super + Alt (recommended for compact keyboards)")),
+            ("super", tr("仅 Super (原版 Omarchy · 释放 Alt 给终端/IDE)", "Super only (keep Alt for the terminal and IDE)")),
+            ("alt", tr("仅 Alt (适合无 Super/Win 键的迷你键盘)", "Alt only (for keyboards without a Super/Win key)")),
         ]
         for key, label in modes:
             b = Gtk.Button(label=label)
@@ -731,17 +769,21 @@ class OmarchyPanel(Gtk.Window):
         self.box.pack_start(self.diag_lbl, False, False, 4)
 
         # 3. Live Key Probe Box
-        self.add_row("2. 实时按键探测 (直接按下 Win / Alt / CapsLock 检测):")
+        self.add_row(tr("2. 实时按键探测 (直接按下 Win / Alt / CapsLock 检测):", "2. Test a key. Press Win, Alt or Caps Lock."))
         pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         pbox.get_style_context().add_class("probe-box")
-        self.probe_lbl = Gtk.Label(label="等待按键输入…（若按下 Win 键无反应，说明被 Android 拦截或键盘无此键）", xalign=0)
+        self.probe_lbl = Gtk.Label(label=tr(
+            "等待按键输入…（若按下 Win 键无反应，说明被 Android 拦截或键盘无此键）",
+            "Waiting for input… If Win does not respond, Android may have intercepted it "
+            "or the keyboard may lack that key."
+        ), xalign=0)
         self.probe_lbl.get_style_context().add_class("panel-dim")
         self.probe_lbl.set_line_wrap(True)
         pbox.pack_start(self.probe_lbl, False, False, 0)
         self.box.pack_start(pbox, False, False, 0)
 
         # 4. Touchpad Rotation + Fcitx5
-        self.add_row("3. 触控板方向与输入法:")
+        self.add_row(tr("3. 触控板方向与输入法:", "3. Touchpad orientation and input method"))
         rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.rot_btns = {}
         for deg in (0, 90, 180, 270):
@@ -751,7 +793,8 @@ class OmarchyPanel(Gtk.Window):
             self.rot_btns[deg] = rb
         self.box.pack_start(rbox, False, False, 0)
 
-        self.add_btn("󰌌  打开 Fcitx5 中文输入法配置", lambda _: (launch_bg("fcitx5-configtool"), Gtk.main_quit()))
+        self.add_btn(tr("󰌌  打开 Fcitx5 中文输入法配置", "󰌌  Open Fcitx5 Chinese input settings"),
+                     lambda _: (launch_bg("fcitx5-configtool"), Gtk.main_quit()))
 
         self.refresh_keyboard_ui()
         self._probe_timer = GLib.timeout_add(120, self.poll_keyprobe)
@@ -769,7 +812,8 @@ class OmarchyPanel(Gtk.Window):
         sc.remove_class("om-btn")
         sc.remove_class("om-btn-active")
         sc.add_class("om-btn-active" if caps else "om-btn")
-        self.caps_btn.set_label(f"{'☑' if caps else '☐'}  附加映射：将 CapsLock 映射为主修饰键 (Super)")
+        self.caps_btn.set_label(("☑" if caps else "☐") + tr("  附加映射：将 CapsLock 映射为主修饰键 (Super)",
+                                                           "  Map Caps Lock to Super"))
 
         # Conflict analysis
         dsc = self.diag_lbl.get_style_context()
@@ -777,13 +821,23 @@ class OmarchyPanel(Gtk.Window):
         dsc.remove_class("ok-text")
         if cur_m == "super" and not self.has_keygrab:
             dsc.add_class("warn-text")
-            self.diag_lbl.set_text("⚠ 冲突提示：当前非 Root 模式下 Android 可能会截获 Super+Space / Tab，建议改用「仅 Alt」或开启 CapsLock 映射。")
+            self.diag_lbl.set_text(tr(
+                "⚠ 冲突提示：当前非 Root 模式下 Android 可能会截获 Super+Space / Tab，建议改用「仅 Alt」或开启 CapsLock 映射。",
+                "⚠ Without root, Android may intercept Super+Space or Super+Tab. Try Alt only or map Caps Lock to Super."
+            ))
         elif cur_m in ("super+alt", "alt"):
             dsc.add_class("ok-text")
-            self.diag_lbl.set_text("✓ 已启用 Alt 替代支持（已屏蔽 Electron 菜单栏误触；若在 Neovim/tmux 中频繁使用 Alt 组合键，可切换为「仅 Super」）。")
+            self.diag_lbl.set_text(tr(
+                "✓ 已启用 Alt 替代支持（已屏蔽 Electron 菜单栏误触；若在 Neovim/tmux 中频繁使用 Alt 组合键，可切换为「仅 Super」）。",
+                "✓ Alt is enabled. Electron menu activation is blocked. "
+                "Choose Super only if you use Alt shortcuts in Neovim or tmux."
+            ))
         else:
             dsc.add_class("ok-text")
-            self.diag_lbl.set_text("✓ 纯净原版模式：Alt 键已完全释放给终端与 IDE，由 Root evdev 独占接管 Super 键，无系统冲突。")
+            self.diag_lbl.set_text(tr(
+                "✓ 纯净原版模式：Alt 键已完全释放给终端与 IDE，由 Root evdev 独占接管 Super 键，无系统冲突。",
+                "✓ Root evdev captures Super exclusively. Alt is available to the terminal and IDE."
+            ))
 
         cur_rot = 0
         try:
@@ -822,21 +876,24 @@ class OmarchyPanel(Gtk.Window):
                     dev = d.get("dev", "evdev")
                     cur_m = self.mod_cfg.get("mode", "super+alt")
                     caps = self.mod_cfg.get("caps_as_super", False)
-                    role = "普通键"
+                    role = tr("普通键", "Regular key")
                     if kname in ("KEY_LEFTMETA", "KEY_RIGHTMETA"):
-                        role = "当前主修饰键 ✓" if cur_m in ("super", "super+alt") else "透传给应用"
+                        role = (tr("当前主修饰键 ✓", "Active modifier ✓") if cur_m in ("super", "super+alt")
+                                else tr("透传给应用", "Passed to the app"))
                     elif kname in ("KEY_LEFTALT", "KEY_RIGHTALT"):
-                        role = "当前主修饰键 ✓" if cur_m in ("alt", "super+alt") else "已释放给终端/IDE"
+                        role = (tr("当前主修饰键 ✓", "Active modifier ✓") if cur_m in ("alt", "super+alt")
+                                else tr("已释放给终端/IDE", "Available to the terminal and IDE"))
                     elif kname == "KEY_CAPSLOCK":
-                        role = "映射为主修饰键 ✓" if caps else "映射为 Escape"
-                    self.probe_lbl.set_text(f"硬件事件: {kname} ({dev})\n状态: {role}")
+                        role = (tr("映射为主修饰键 ✓", "Mapped to the modifier ✓") if caps else tr("映射为 Escape", "Mapped to Escape"))
+                    self.probe_lbl.set_text(tr(f"硬件事件: {kname} ({dev})\n状态: {role}",
+                                               f"Hardware event: {kname} ({dev})\nStatus: {role}"))
         except Exception:
             pass
         return True
 
     def build_power(self):
         self.set_size_request(310, -1)
-        self.add_title("󰁹  电源与系统状态 (Power)")
+        self.add_title(tr("󰁹  电源与系统状态 (Power)", "󰁹  Power and system"))
         cap = sh("cat /sys/class/power_supply/battery/capacity 2>/dev/null")
         stat = sh("cat /sys/class/power_supply/battery/status 2>/dev/null")
         if not cap:
@@ -846,30 +903,38 @@ class OmarchyPanel(Gtk.Window):
                 cap = str(lvl)
                 stat = "Charging" if host.get("battery_charging") else "Discharging"
         mem = sh("free -h | awk '/^Mem:/ {print $3 \" / \" $2}'")
-        bat_txt = f"{cap}% ({stat or 'Unknown'})" if cap else "未获取 (需新版 APK 同步)"
-        self.add_row(f"电池电量: {bat_txt}")
-        self.add_row(f"内存占用: {mem}", dim=True)
-        self.add_btn("󰍛  打开 btop 系统监视器", lambda _: (launch_bg("alacritty -e btop --utf-force"), Gtk.main_quit()))
-        self.add_btn("󰐥  打开 Omarchy 系统菜单", lambda _: (launch_bg("/usr/local/bin/omarchy-menu-ui system"), Gtk.main_quit()))
+        bat_txt = f"{cap}% ({stat or 'Unknown'})" if cap else tr("未获取 (需新版 APK 同步)", "Unavailable (update the APK)")
+        self.add_row(tr(f"电池电量: {bat_txt}", f"Battery: {bat_txt}"))
+        self.add_row(tr(f"内存占用: {mem}", f"Memory: {mem}"), dim=True)
+        self.add_btn(tr("󰍛  打开 btop 系统监视器", "󰍛  Open btop system monitor"),
+                     lambda _: (launch_bg("alacritty -e btop --utf-force"), Gtk.main_quit()))
+        self.add_btn(tr("󰐥  打开 Omarchy 系统菜单", "󰐥  Open Omarchy system menu"),
+                     lambda _: (launch_bg("/usr/local/bin/omarchy-menu-ui system"), Gtk.main_quit()))
 
     def build_agents(self):
         self.set_size_request(320, -1)
-        self.add_title("󰚩  AI 智能体中心 (Agents)")
-        cc_up = "运行中 (127.0.0.1:15721)" if sh("pgrep -x cc-switch") else "未启动"
-        self.add_row(f"CC Switch 网关: {cc_up}")
-        self.add_row("当前路由: Xiaomi MiMo Token Plan (mimo-v2.6-pro)", dim=True)
-        self.add_btn("󰣆  打开 CC Switch", lambda _: (launch_bg("/usr/local/bin/cc-switch-launch"), Gtk.main_quit()))
-        self.add_btn("󰚩  打开 Codex Desktop", lambda _: (launch_bg("/usr/local/bin/chatgpt-launch"), Gtk.main_quit()))
-        self.add_btn("󰚩  打开 Claude Desktop", lambda _: (launch_bg("/usr/local/bin/claude-desktop-launch"), Gtk.main_quit()))
-        self.add_btn("󰚩  打开 Hermes Desktop", lambda _: (launch_bg("/usr/local/bin/hermes-desktop-launch"), Gtk.main_quit()))
+        self.add_title(tr("󰚩  AI 智能体中心 (Agents)", "󰚩  AI agents"))
+        cc_up = (tr("运行中 (127.0.0.1:15721)", "Running (127.0.0.1:15721)")
+                 if sh("pgrep -x cc-switch") else tr("未启动", "Not running"))
+        self.add_row(tr(f"CC Switch 网关: {cc_up}", f"CC Switch gateway: {cc_up}"))
+        self.add_row(tr("当前路由: Xiaomi MiMo Token Plan (mimo-v2.6-pro)", "Route: Xiaomi MiMo Token Plan (mimo-v2.6-pro)"), dim=True)
+        self.add_btn(tr("󰣆  打开 CC Switch", "󰣆  Open CC Switch"),
+                     lambda _: (launch_bg("/usr/local/bin/cc-switch-launch"), Gtk.main_quit()))
+        self.add_btn(tr("󰚩  打开 Codex Desktop", "󰚩  Open Codex Desktop"),
+                     lambda _: (launch_bg("/usr/local/bin/chatgpt-launch"), Gtk.main_quit()))
+        self.add_btn(tr("󰚩  打开 Claude Desktop", "󰚩  Open Claude Desktop"),
+                     lambda _: (launch_bg("/usr/local/bin/claude-desktop-launch"), Gtk.main_quit()))
+        self.add_btn(tr("󰚩  打开 Hermes Desktop", "󰚩  Open Hermes Desktop"),
+                     lambda _: (launch_bg("/usr/local/bin/hermes-desktop-launch"), Gtk.main_quit()))
 
     def _run_update_terminal(self, title, cmd):
-        script = (
-            f"clear; echo '=== {title} ==='; echo ''; {cmd}; "
-            "rc=$?; echo ''; "
+        prompts = tr(
             "if [ \"$rc\" -eq 0 ]; then echo '✓ 操作已完成'; else echo \"! 操作结束 (退出码: $rc)\"; fi; "
-            "read -n 1 -s -r -p '按任意键关闭窗口...'"
+            "read -n 1 -s -r -p '按任意键关闭窗口...'",
+            "if [ \"$rc\" -eq 0 ]; then echo '✓ Done'; else echo \"! Exited with code $rc\"; fi; "
+            "read -n 1 -s -r -p 'Press any key to close...'"
         )
+        script = f"clear; echo '=== {title} ==='; echo ''; {cmd}; rc=$?; echo ''; " + prompts
         launch_bg(f"alacritty -e bash -c {shlex.quote(script)}")
         Gtk.main_quit()
 
@@ -883,9 +948,9 @@ class OmarchyPanel(Gtk.Window):
         except (OSError, ImportError, SyntaxError):
             sent = False
         if sent:
-            self.upd_apt_hint.set_text("请在应用「系统备份与回滚」中确认")
+            self.upd_apt_hint.set_text(tr("请在应用「系统备份与回滚」中确认", "Confirm in the app under System backup and rollback"))
         else:
-            self.upd_apt_hint.set_text("请更新 Android 应用并重新进入桌面")
+            self.upd_apt_hint.set_text(tr("请更新 Android 应用并重新进入桌面", "Update the Android app and reopen the desktop"))
 
     def _load_update_rows(self):
         try:
@@ -910,16 +975,17 @@ class OmarchyPanel(Gtk.Window):
                 except Exception:
                     pass
         if not stamps:
-            return "尚未检查"
+            return tr("尚未检查", "Never")
         latest = max(stamps)
         delta = int((datetime.now(timezone.utc) - latest).total_seconds())
         if delta < 60:
-            return "刚刚"
+            return tr("刚刚", "Just now")
         if delta < 3600:
-            return f"{delta // 60} 分钟前"
+            return tr(f"{delta // 60} 分钟前", f"{delta // 60} min ago")
         if delta < 86400:
-            return f"{delta // 3600} 小时前"
-        return f"{delta // 86400} 天前"
+            return tr(f"{delta // 3600} 小时前", f"{delta // 3600} hr ago")
+        days = delta // 86400
+        return tr(f"{days} 天前", "1 day ago" if days == 1 else f"{days} days ago")
 
     def _render_update_state(self, rows):
         d = rows.get("desktop") or {}
@@ -927,7 +993,7 @@ class OmarchyPanel(Gtk.Window):
         b = rows.get("browser") or {}
         a = rows.get("apt") or {}
 
-        self.upd_time_lbl.set_text(f"上次检查：{self._fmt_checked_at(rows)}")
+        self.upd_time_lbl.set_text(tr("上次检查：", "Last checked: ") + self._fmt_checked_at(rows))
 
         # Interrupted recovery banner
         interrupted = any(r.get("state") == "interrupted" for r in (d, g, b))
@@ -941,27 +1007,28 @@ class OmarchyPanel(Gtk.Window):
         desktop_has_upd = (d_state == "available") or rt_avail
 
         ver_txt = f"  v{d_ver}" if d_ver else ""
-        self.upd_desk_title.set_text(f"Omarchy 桌面环境{ver_txt}")
+        self.upd_desk_title.set_text(tr(f"Omarchy 桌面环境{ver_txt}", f"Omarchy Desktop{ver_txt}"))
         if d_state == "interrupted":
-            self.upd_desk_status.set_text("更新中断 · 需恢复")
+            self.upd_desk_status.set_text(tr("更新中断 · 需恢复", "Recovery needed"))
             self._set_badge_class(self.upd_desk_status, "warn-text")
         elif d_state == "available":
-            self.upd_desk_status.set_text(f"可更新至 v{d_avail}" if d_avail else "有可用更新")
+            self.upd_desk_status.set_text(tr(f"可更新至 v{d_avail}", f"Update to v{d_avail}")
+                                          if d_avail else tr("有可用更新", "Update available"))
             self._set_badge_class(self.upd_desk_status, "warn-text")
         elif rt_avail:
-            self.upd_desk_status.set_text("配套组件可更新")
+            self.upd_desk_status.set_text(tr("配套组件可更新", "Component updates"))
             self._set_badge_class(self.upd_desk_status, "warn-text")
         elif d_state in ("current", "ahead"):
-            self.upd_desk_status.set_text("已最新")
+            self.upd_desk_status.set_text(tr("已最新", "Up to date"))
             self._set_badge_class(self.upd_desk_status, "ok-text")
         elif d_state == "incompatible":
-            self.upd_desk_status.set_text("需升级客户端")
+            self.upd_desk_status.set_text(tr("需升级客户端", "Update the app"))
             self._set_badge_class(self.upd_desk_status, "warn-text")
         elif d_state == "failed":
-            self.upd_desk_status.set_text("检查失败")
+            self.upd_desk_status.set_text(tr("检查失败", "Check failed"))
             self._set_badge_class(self.upd_desk_status, "warn-text")
         else:
-            self.upd_desk_status.set_text("未检查")
+            self.upd_desk_status.set_text(tr("未检查", "Not checked"))
             self._set_badge_class(self.upd_desk_status, "panel-dim")
         self.upd_desk_btn.set_visible(desktop_has_upd and not interrupted)
         self._set_update_failure(self.upd_desk_failure, d)
@@ -971,16 +1038,17 @@ class OmarchyPanel(Gtk.Window):
         apt_lines = [l for l in (a.get("detail") or "").splitlines() if l.strip()]
         apt_has_upd = a_state == "available"
         if apt_has_upd:
-            self.upd_apt_status.set_text(f"{len(apt_lines)} 项可更新")
+            count = len(apt_lines)
+            self.upd_apt_status.set_text(tr(f"{count} 项可更新", "1 update" if count == 1 else f"{count} updates"))
             self._set_badge_class(self.upd_apt_status, "warn-text")
         elif a_state == "current":
-            self.upd_apt_status.set_text("已最新")
+            self.upd_apt_status.set_text(tr("已最新", "Up to date"))
             self._set_badge_class(self.upd_apt_status, "ok-text")
         elif a_state == "failed":
-            self.upd_apt_status.set_text("检查失败")
+            self.upd_apt_status.set_text(tr("检查失败", "Check failed"))
             self._set_badge_class(self.upd_apt_status, "warn-text")
         else:
-            self.upd_apt_status.set_text("未检查")
+            self.upd_apt_status.set_text(tr("未检查", "Not checked"))
             self._set_badge_class(self.upd_apt_status, "panel-dim")
         self.upd_apt_btn.set_visible(self.android_app or apt_has_upd)
         self._set_update_failure(self.upd_apt_failure, a)
@@ -990,7 +1058,8 @@ class OmarchyPanel(Gtk.Window):
         self.upd_all_btn.set_visible(not self.android_app and total_paths > 0)
         if total_paths > 0:
             self.upd_all_btn.set_label(
-                f"󰚰  一键更新全部 ({total_paths} 项)" if total_paths > 1 else "󰚰  一键更新可用项"
+                tr(f"󰚰  一键更新全部 ({total_paths} 项)", f"󰚰  Update all ({total_paths})")
+                if total_paths > 1 else tr("󰚰  一键更新可用项", "󰚰  Install available updates")
             )
 
     def _set_update_failure(self, label, row):
@@ -1019,8 +1088,8 @@ class OmarchyPanel(Gtk.Window):
             return
         self._upd_checking = True
         self.upd_check_btn.set_sensitive(False)
-        self.upd_check_btn.set_label("检查中...")
-        self.upd_time_lbl.set_text("正在检查桌面与系统更新...")
+        self.upd_check_btn.set_label(tr("检查中...", "Checking..."))
+        self.upd_time_lbl.set_text(tr("正在检查桌面与系统更新...", "Checking desktop and system updates..."))
 
         def worker():
             subprocess.run(
@@ -1037,21 +1106,22 @@ class OmarchyPanel(Gtk.Window):
     def _on_update_check_done(self, rows):
         self._upd_checking = False
         self.upd_check_btn.set_sensitive(True)
-        self.upd_check_btn.set_label("󰑐  检查更新")
+        self.upd_check_btn.set_label(tr("󰑐  检查更新", "󰑐  Check for updates"))
         self._render_update_state(rows)
         return False
 
     def _select_download_route(self, mode):
         prefix = self._download_mirror_config["custom_prefix"]
         if mode == "custom":
-            dialog = Gtk.Dialog(title="自定义下载线路", transient_for=self, modal=True)
-            dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "保存", Gtk.ResponseType.OK)
+            dialog = Gtk.Dialog(title=tr("自定义下载线路", "Custom mirror"), transient_for=self, modal=True)
+            dialog.add_buttons(tr("取消", "Cancel"), Gtk.ResponseType.CANCEL, tr("保存", "Save"), Gtk.ResponseType.OK)
             dialog.set_default_response(Gtk.ResponseType.OK)
             dialog.set_default_size(390, -1)
             content = dialog.get_content_area()
             content.set_spacing(8)
             content.set_border_width(14)
-            hint = Gtk.Label(label="输入 https:// 镜像前缀，下载失败将自动回退 GitHub", xalign=0)
+            hint = update_hint(tr("输入 https:// 镜像前缀，下载失败将自动回退 GitHub",
+                                  "Enter an HTTPS mirror prefix. Downloads fall back to GitHub."), 45)
             hint.get_style_context().add_class("panel-dim")
             content.add(hint)
             entry = Gtk.Entry()
@@ -1080,7 +1150,7 @@ class OmarchyPanel(Gtk.Window):
         try:
             self._download_mirror_config = save_download_mirror(mode, prefix)
         except (OSError, ValueError) as failure:
-            self._download_route_error.set_text("下载线路未保存：" + str(failure))
+            self._download_route_error.set_text(tr("下载线路未保存：", "Could not save mirror: ") + str(failure))
             self._download_route_error.show()
             return
         self._download_route_error.hide()
@@ -1101,7 +1171,7 @@ class OmarchyPanel(Gtk.Window):
         try:
             switch_ubuntu_mirror(mode)
         except (OSError, ValueError) as failure:
-            self._ubuntu_mirror_error.set_text("Ubuntu 软件源切换失败：" + str(failure))
+            self._ubuntu_mirror_error.set_text(tr("Ubuntu 软件源切换失败：", "Could not change Ubuntu mirror: ") + str(failure))
             self._ubuntu_mirror_error.show()
             mode = detect_ubuntu_mirror()
         else:
@@ -1122,29 +1192,30 @@ class OmarchyPanel(Gtk.Window):
 
         # Header row
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title = Gtk.Label(label="󰚰  更新中心", xalign=0)
+        title = Gtk.Label(label=tr("󰚰  更新中心", "󰚰  Updates"), xalign=0)
         title.get_style_context().add_class("panel-title")
         hdr.pack_start(title, True, True, 0)
-        self.upd_check_btn = Gtk.Button(label="󰑐  检查更新")
+        self.upd_check_btn = Gtk.Button(label=tr("󰑐  检查更新", "󰑐  Check for updates"))
         self.upd_check_btn.get_style_context().add_class("panel-btn")
         self.upd_check_btn.connect("clicked", self._trigger_update_check)
         hdr.pack_end(self.upd_check_btn, False, False, 0)
         self.box.pack_start(hdr, False, False, 0)
 
-        self.upd_time_lbl = Gtk.Label(label="上次检查：读取中...", xalign=0)
+        self.upd_time_lbl = Gtk.Label(label=tr("上次检查：读取中...", "Last checked: Loading..."), xalign=0)
         self.upd_time_lbl.get_style_context().add_class("panel-dim")
         self.box.pack_start(self.upd_time_lbl, False, False, 0)
 
         # Download controls remain visible alongside the ordinary update actions.
         route_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         route_card.get_style_context().add_class("update-card")
-        route_title = Gtk.Label(label="下载线路", xalign=0)
+        route_title = Gtk.Label(label=tr("下载线路", "Download route"), xalign=0)
         route_title.get_style_context().add_class("update-card-title")
         route_card.pack_start(route_title, False, False, 0)
         self._download_mirror_config = load_download_mirror()
         self._download_route_buttons = {}
         route_buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        for mode, label in (("direct", "GitHub 直连"), ("accel", "国内加速"), ("custom", "自定义")):
+        for mode, label in (("direct", tr("GitHub 直连", "GitHub direct")),
+                            ("accel", tr("国内加速", "China mirror")), ("custom", tr("自定义", "Custom"))):
             button = Gtk.Button(label=label)
             button.get_style_context().add_class("om-btn")
             if mode == self._download_mirror_config["mode"]:
@@ -1153,7 +1224,10 @@ class OmarchyPanel(Gtk.Window):
             self._download_route_buttons[mode] = button
             route_buttons.pack_start(button, True, True, 0)
         route_card.pack_start(route_buttons, False, False, 0)
-        route_help = Gtk.Label(label="国内直连较慢时可切换加速，校验 SHA256 失败自动回退官方源", xalign=0)
+        route_help = update_hint(tr(
+            "国内直连较慢时可切换加速，校验 SHA256 失败自动回退官方源",
+            "Try a mirror for slow downloads. If the SHA256 check fails, we retry the official source."
+        ), 46)
         route_help.get_style_context().add_class("panel-dim")
         route_card.pack_start(route_help, False, False, 0)
         self._download_route_error = Gtk.Label(xalign=0)
@@ -1162,12 +1236,13 @@ class OmarchyPanel(Gtk.Window):
         self._download_route_error.set_no_show_all(True)
         route_card.pack_start(self._download_route_error, False, False, 0)
         mirror_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        mirror_title = Gtk.Label(label="Ubuntu 软件源", xalign=0)
+        mirror_title = Gtk.Label(label=tr("Ubuntu 软件源", "Ubuntu mirror"), xalign=0)
         mirror_title.get_style_context().add_class("panel-dim")
         mirror_row.pack_start(mirror_title, True, True, 0)
         self._ubuntu_mirror_mode = detect_ubuntu_mirror()
         self._ubuntu_mirror_buttons = {}
-        for mode, label in (("official", "官方源"), ("tuna", "清华镜像"), ("aliyun", "阿里云")):
+        for mode, label in (("official", tr("官方源", "Official")), ("tuna", tr("清华镜像", "Tsinghua")),
+                            ("aliyun", tr("阿里云", "Aliyun"))):
             button = Gtk.ToggleButton(label=label)
             button.get_style_context().add_class("om-btn")
             if mode == self._ubuntu_mirror_mode:
@@ -1187,15 +1262,15 @@ class OmarchyPanel(Gtk.Window):
         # Conditional recovery banner
         self.upd_warn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.upd_warn_box.get_style_context().add_class("update-card-warn")
-        warn_lbl = Gtk.Label(label="  上次桌面更新未完成，建议先恢复", xalign=0)
+        warn_lbl = update_hint(tr("  上次桌面更新未完成，建议先恢复", "  Desktop update interrupted. Recover first."), 32)
         warn_lbl.get_style_context().add_class("warn-text")
         self.upd_warn_box.pack_start(warn_lbl, True, True, 0)
-        rec_btn = Gtk.Button(label="一键恢复")
+        rec_btn = Gtk.Button(label=tr("一键恢复", "Recover"))
         rec_btn.get_style_context().add_class("panel-btn")
         rec_btn.connect(
             "clicked",
             lambda _: self._run_update_terminal(
-                "恢复上次桌面更新",
+                tr("恢复上次桌面更新", "Recover last desktop update"),
                 "/usr/local/bin/omarchy-component-update recover && /usr/local/bin/omarchy-updates check",
             ),
         )
@@ -1206,22 +1281,22 @@ class OmarchyPanel(Gtk.Window):
         c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         c1.get_style_context().add_class("update-card")
         c1_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.upd_desk_title = Gtk.Label(label="Omarchy 桌面环境", xalign=0)
+        self.upd_desk_title = Gtk.Label(label=tr("Omarchy 桌面环境", "Omarchy Desktop"), xalign=0)
         self.upd_desk_title.get_style_context().add_class("update-card-title")
         c1_top.pack_start(self.upd_desk_title, True, True, 0)
-        self.upd_desk_status = Gtk.Label(label="未检查", xalign=1)
+        self.upd_desk_status = Gtk.Label(label=tr("未检查", "Not checked"), xalign=1)
         c1_top.pack_end(self.upd_desk_status, False, False, 0)
         c1.pack_start(c1_top, False, False, 0)
         c1_bot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        c1_sub = Gtk.Label(label="界面、顶栏、控制面板与配套组件", xalign=0)
+        c1_sub = update_hint(tr("界面、顶栏、控制面板与配套组件", "Interface, bar, panels and components"), 35)
         c1_sub.get_style_context().add_class("panel-dim")
         c1_bot.pack_start(c1_sub, True, True, 0)
-        self.upd_desk_btn = Gtk.Button(label="更新")
+        self.upd_desk_btn = Gtk.Button(label=tr("更新", "Update"))
         self.upd_desk_btn.get_style_context().add_class("panel-btn")
         self.upd_desk_btn.connect(
             "clicked",
             lambda _: self._run_update_terminal(
-                "更新 Omarchy 桌面环境", "/usr/local/bin/omarchy-updates apply desktop"
+                tr("更新 Omarchy 桌面环境", "Update Omarchy Desktop"), "/usr/local/bin/omarchy-updates apply desktop"
             ),
         )
         c1_bot.pack_end(self.upd_desk_btn, False, False, 0)
@@ -1233,25 +1308,27 @@ class OmarchyPanel(Gtk.Window):
         c2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         c2.get_style_context().add_class("update-card")
         c2_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        c2_title = Gtk.Label(label="Linux 系统软件包", xalign=0)
+        c2_title = Gtk.Label(label=tr("Linux 系统软件包", "Linux system packages"), xalign=0)
         c2_title.get_style_context().add_class("update-card-title")
         c2_top.pack_start(c2_title, True, True, 0)
-        self.upd_apt_status = Gtk.Label(label="未检查", xalign=1)
+        self.upd_apt_status = Gtk.Label(label=tr("未检查", "Not checked"), xalign=1)
         c2_top.pack_end(self.upd_apt_status, False, False, 0)
         c2.pack_start(c2_top, False, False, 0)
         c2_bot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        hint = "应用确认后关闭桌面，先完整备份再升级" if self.android_app else "Ubuntu 基础库与已配置软件源 (APT)"
-        self.upd_apt_hint = Gtk.Label(label=hint, xalign=0)
+        hint = (tr("应用确认后关闭桌面，先完整备份再升级",
+                   "Confirm in the app to close the desktop, make a full backup and upgrade.")
+                if self.android_app else tr("Ubuntu 基础库与已配置软件源 (APT)", "Ubuntu libraries and configured APT sources"))
+        self.upd_apt_hint = update_hint(hint, 27 if self.android_app else 35)
         self.upd_apt_hint.get_style_context().add_class("panel-dim")
         c2_bot.pack_start(self.upd_apt_hint, True, True, 0)
-        self.upd_apt_btn = Gtk.Button(label="备份并升级" if self.android_app else "更新")
+        self.upd_apt_btn = Gtk.Button(label=tr("备份并升级", "Back up and upgrade") if self.android_app else tr("更新", "Update"))
         self.upd_apt_btn.get_style_context().add_class("panel-btn")
         if self.android_app:
             self.upd_apt_btn.connect("clicked", self._request_system_maintenance)
         else:
             self.upd_apt_btn.connect(
                 "clicked", lambda _: self._run_update_terminal(
-                    "升级 Linux 系统软件包", "/usr/local/bin/omarchy-updates apply apt"
+                    tr("升级 Linux 系统软件包", "Upgrade Linux system packages"), "/usr/local/bin/omarchy-updates apply apt"
                 ),
             )
         c2_bot.pack_end(self.upd_apt_btn, False, False, 0)
@@ -1260,35 +1337,35 @@ class OmarchyPanel(Gtk.Window):
         self.box.pack_start(c2, False, False, 0)
 
         # Primary 1-click button
-        self.upd_all_btn = Gtk.Button(label="󰚰  一键更新全部")
+        self.upd_all_btn = Gtk.Button(label=tr("󰚰  一键更新全部", "󰚰  Update all"))
         self.upd_all_btn.get_style_context().add_class("update-primary")
         self.upd_all_btn.connect(
             "clicked",
             lambda _: self._run_update_terminal(
-                "一键更新全部", "/usr/local/bin/omarchy-updates apply all"
+                tr("一键更新全部", "Update all"), "/usr/local/bin/omarchy-updates apply all"
             ),
         )
         self.box.pack_start(self.upd_all_btn, False, False, 0)
 
         # Collapsed Advanced Maintenance section
-        exp = Gtk.Expander(label="高级维护与故障修复")
+        exp = Gtk.Expander(label=tr("高级维护与故障修复", "Advanced maintenance and recovery"))
         exp.set_expanded(False)
         adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         adv_box.set_margin_top(6)
         for lbl, t_title, cmd in [
             (
-                "󰜉  恢复上次桌面更新",
-                "恢复上次桌面更新",
+                tr("󰜉  恢复上次桌面更新", "󰜉  Recover last desktop update"),
+                tr("恢复上次桌面更新", "Recover last desktop update"),
                 "/usr/local/bin/omarchy-component-update recover && /usr/local/bin/omarchy-updates check",
             ),
             (
-                "󰃢  清理冗余软件包 (APT autoremove)",
-                "清理冗余软件包",
+                tr("󰃢  清理冗余软件包 (APT autoremove)", "󰃢  Remove unused packages (APT autoremove)"),
+                tr("清理冗余软件包", "Remove unused packages"),
                 "apt-get autoremove -y",
             ),
             (
-                "󰋼  查看本机桌面组件清单",
-                "本机桌面组件清单",
+                tr("󰋼  查看本机桌面组件清单", "󰋼  View installed desktop components"),
+                tr("本机桌面组件清单", "Installed desktop components"),
                 "/usr/local/bin/omarchy-component-update inventory",
             ),
         ]:
@@ -1326,7 +1403,8 @@ class OmarchyPanel(Gtk.Window):
             return True
         if self.mode == "keyboard" and hasattr(self, "probe_lbl"):
             kname = Gdk.keyval_name(ev.keyval) or str(ev.keyval)
-            self.probe_lbl.set_text(f"Wayland 事件: {kname} (keyval={ev.keyval})\n提示: 该按键已正常送达桌面环境")
+            self.probe_lbl.set_text(tr(f"Wayland 事件: {kname} (keyval={ev.keyval})\n提示: 该按键已正常送达桌面环境",
+                                       f"Wayland event: {kname} (keyval={ev.keyval})\nThe desktop received this key."))
         return False
 
 

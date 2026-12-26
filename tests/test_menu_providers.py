@@ -107,6 +107,12 @@ class MenuProviders(unittest.TestCase):
         self.actions["apply_windows"]({"layout":"floating"},dict(change="new",container=leaf))
         self.assertIn("[con_id=444] floating enable",calls)
 
+    def test_unreadable_device_does_not_take_down_main_menu(self):
+        self.menu["tools"] = lambda:{"routes": Mock(side_effect=PermissionError("device"))}
+        rows = self.menu["MenuModel"]({"apps":{"label":"Apps"},"appearance":{},
+                                       "appearance.font":{"label":"Font"}}, {}).rows("root")
+        self.assertEqual([r[0] for r in rows.values()], ["apps","appearance"])
+
     def test_proot_never_falls_back_to_shell_or_host_system_commands(self):
         with patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app"), patch("subprocess.Popen") as start:
             for key in ("system.shutdown","setup.security.sshd","setup.security.passwordless-sudo",

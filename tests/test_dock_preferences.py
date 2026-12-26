@@ -57,7 +57,7 @@ class DockPreferences(unittest.TestCase):
         self.assertEqual(target.read_text(), "{}")
 
     def test_current_workspace_controls_autohide_and_background(self):
-        here = {"type": "workspace", "id": 13, "focused": True, "nodes": []}
+        here = {"type": "workspace", "id": 13, "focused": True, "fullscreen_mode": 1, "nodes": []}
         away = {"type": "workspace", "id": 16, "nodes": [
             {"type": "con", "id": 2, "app_id": "alacritty", "fullscreen_mode": 1}]}
         tree = {"type": "root", "nodes": [away, here]}
@@ -126,6 +126,21 @@ class DockPreferences(unittest.TestCase):
             self.assertEqual(dock.appearance()[1:], ("Fira Mono", "en", "Papirus"))
             choices.update(desktop_font=lambda: 'bad"}', desktop_language=lambda: "zh-CN")
             self.assertEqual(dock.appearance()[1:], ("JetBrainsMono Nerd Font", "zh-CN", "Papirus"))
+
+    def test_launch_picks_current_defaults_without_mutating_the_original_pins(self):
+        terminal = dock.PINNED_APPS[1][2]
+        browser = dock.PINNED_APPS[2][2]
+        defaults = {"terminal": "foot", "browser": "firefox"}
+        with patch.object(Path, "is_file", return_value=True), \
+             patch.object(dock.runpy, "run_path", return_value={"default_command": defaults.get}):
+            self.assertEqual(dock.launch_command(terminal), ("foot",))
+            self.assertEqual(dock.launch_command(browser), ("firefox",))
+            defaults["browser"] = "chromium"
+            self.assertEqual(dock.launch_command(browser), ("chromium",))
+            self.assertEqual(dock.launch_command(["swaymsg", "[con_id=4] focus"]),
+                             ["swaymsg", "[con_id=4] focus"])
+        with patch.object(Path, "is_file", return_value=False):
+            self.assertEqual(dock.launch_command(terminal), ("alacritty",))
 
     def test_exactly_one_listener_queues_toggle_and_refresh(self):
         import subprocess

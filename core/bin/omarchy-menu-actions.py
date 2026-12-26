@@ -131,7 +131,7 @@ def routes(english=False):
         result["setup.region.timezone"] = ""
     if shutil.which("fcitx5-configtool"):
         result["setup.keyboard.input-methods"] = "Fcitx 5"
-    if Path("/usr/sbin/sshd").is_file() and os.environ.get("OMARCHY_RUNTIME_KIND") != "proot-app":
+    if os.environ.get("OMARCHY_RUNTIME_KIND") != "proot-app" and Path("/usr/sbin/sshd").is_file():
         result["setup.security.sshd"] = ""
     return result
 
@@ -210,7 +210,7 @@ def apply_windows(settings, event=None):
                     sway(target + "floating enable")
             if layout == "dwindle" and win["focused"] and not floating and change in (None, "new", "focus"):
                 sway(target + ("split h" if win["rect"]["width"] >= win["rect"]["height"] else "split v"))
-        if square and change != "focus" and any(w["focused"] for w, _ in nodes(workspace)):
+        if square and any(w.get("focused") for w, _ in nodes(workspace)):
             width, height = workspace["rect"]["width"], workspace["rect"]["height"]
             extra = max(0, (width - height) // 2) if len(tiled) == 1 else 0
             sway(f"gaps horizontal current set {extra + (10 if gaps else 0)}")
@@ -294,8 +294,7 @@ def execute(key, menu):
     elif key == "setup.keyboard.input-methods":
         subprocess.Popen(["fcitx5-configtool"], env=env)
     elif key == "setup.git":
-        menu["run_in_terminal"]("Git", 'GIT_EDITOR="$EDITOR" git config --global --edit' if env.get("EDITOR")
-                                else "GIT_EDITOR=nvim git config --global --edit")
+        menu["run_in_terminal"]("Git", "GIT_EDITOR=" + default_command("editor") + " git config --global --edit")
     elif key in ("setup.keyboard.keybindings", "setup.config.hyprland", "setup.config.xcompose"):
         path = HOME / (".XCompose" if value == "xcompose" else ".config/sway/config")
         editor = default_command("editor")
@@ -386,7 +385,7 @@ def brand(key, tr, engine):
     window.add(box)
     css = Gtk.CssProvider()
     css.load_from_data(engine["desktop_css"](
-        "window {background: #161821;} label {color: #d8dfeb;} #brand {font-size: 28px; font-weight: bold;}").encode())
+        "window {background: #161821;} label {font-family: 'JetBrainsMono Nerd Font', sans-serif; color: #d8dfeb;} #brand {font-size: 28px; font-weight: bold;}").encode())
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     logo = None
     if saved.get("kind") == "image" and isinstance(saved.get("path"), str):

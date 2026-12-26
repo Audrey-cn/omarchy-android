@@ -54,6 +54,55 @@ DESKTOP_DIRS = [
     "/usr/share/applications",
 ]
 
+# Desktop Entry category IDs stay language-independent for filtering.
+CATEGORIES = {
+    "Development": ("开发工具", "Development"),
+    "Office": ("办公", "Office"),
+    "Network": ("网络", "Internet"),
+    "Graphics": ("图形", "Graphics"),
+    "AudioVideo": ("影音", "Audio and video"),
+    "Game": ("游戏", "Games"),
+    "Education": ("教育", "Education"),
+    "Science": ("科学", "Science"),
+    "Settings": ("设置", "Settings"),
+    "System": ("系统", "System"),
+    "Utility": ("实用工具", "Utilities"),
+    "Other": ("其他", "Other"),
+}
+
+
+def category_label(category, language):
+    zh, en = CATEGORIES[category]
+    return en if language == "en" else zh
+
+
+def entry_metadata(entry, app_id, language):
+    """Localize labels, but allow searches in either language after a switch."""
+    locales = ("en_US", "en") if language == "en" else ("zh_CN", "zh")
+
+    def localized(key):
+        for locale in locales:
+            value = entry.get(f"{key}[{locale}]")
+            if value:
+                return value.strip()
+        return entry.get(key, "").strip()
+
+    declared = set(entry.get("Categories", "").split(";"))
+    if declared.intersection(("Audio", "Video")):
+        declared.add("AudioVideo")
+    categories = [category for category in CATEGORIES if category in declared] or ["Other"]
+    labels = " · ".join(category_label(category, language) for category in categories)
+    name = localized("Name")
+    description = localized("Comment") or localized("GenericName")
+    tooltip = "\n".join(dict.fromkeys(line for line in (name, description, labels) if line))
+    searchable = [app_id, entry.get("Categories", "")]
+    for field in ("Name", "GenericName", "Keywords", "Comment"):
+        searchable.append(entry.get(field, ""))
+        searchable.extend(entry.get(f"{field}[{locale}]", "") for locale in ("zh_CN", "zh", "en_US", "en"))
+    for category in categories:
+        searchable.extend(CATEGORIES[category])
+    return {"name": name, "tooltip": tooltip, "categories": categories, "search": " ".join(searchable).casefold()}
+
 
 def load_theme_colors():
     bg = "#1a1b26"
@@ -93,7 +142,7 @@ def load_hidden_ids():
 
 def load_desktop_apps():
     hides = load_hidden_ids()
-    chinese = desktop_theme()["desktop_language"]() == "zh-CN"
+    language = desktop_theme()["desktop_language"]()
     seen = {}
     for d in DESKTOP_DIRS:
         if not os.path.isdir(d):
@@ -121,22 +170,19 @@ def load_desktop_apps():
                 continue
             if ent.get("Hidden", "false").lower() == "true":
                 continue
-            name = (ent.get("Name[zh_CN]") or ent.get("Name[zh]") if chinese else
-                    ent.get("Name[en_US]") or ent.get("Name[en]")) or ent.get("Name")
+            metadata = entry_metadata(ent, app_id, language)
             exec_cmd = ent.get("Exec")
-            if not name or not exec_cmd:
+            if not metadata["name"] or not exec_cmd:
                 continue
             icon = ent.get("Icon", "application-x-executable")
             terminal = ent.get("Terminal", "false").lower() == "true"
-            keywords = ent.get("Keywords", "") + " " + ent.get("Comment", "")
             seen[app_id] = {
                 "id": app_id,
-                "name": name.strip(),
+                **metadata,
                 "exec": exec_cmd.strip(),
                 "try_exec": ent.get("TryExec", "").strip(),
                 "icon": icon.strip(),
                 "terminal": terminal,
-                "search": f"{name} {app_id} {keywords}".lower(),
             }
     # Universally hide raw vendor .desktop entries whenever an omarchy-android-* PRoot/Wayland
     # wrapper exists for the same binary or app name (covers Claude, ChatGPT, CC Switch, Hermes, VS Code, etc.).
@@ -338,7 +384,7 @@ class OmarchyAppGrid(Gtk.Window):
             padding: 20px 24px 18px 24px;
             background-color: {bg};
         }}
-        .search-entry {{
+        .search-entry, .categories button {{
             background-color: alpha({fg}, 0.06);
             color: {fg};
             border: 1px solid alpha({accent}, 0.45);
@@ -346,8 +392,10 @@ class OmarchyAppGrid(Gtk.Window):
             padding: 8px 14px;
             font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
             font-size: 14px;
-            margin-bottom: 16px;
             caret-color: {accent};
+        }}
+        .categories button:hover {{
+            background-color: alpha({accent}, 0.14);
         }}
         .search-entry:focus {{
             border-color: {accent};
@@ -391,20 +439,40 @@ class OmarchyAppGrid(Gtk.Window):
         )
 
         self.apps = load_desktop_apps()
-        self.visible_children = []
+        language = desktop_theme()["desktop_language"]()
+        english = language == "en"
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         vbox.get_style_context().add_class("grid-root")
         self.add(vbox)
 
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        controls.set_margin_bottom(16)
+        vbox.pack_start(controls, False, False, 0)
         self.search = Gtk.Entry()
         hint = "Type to filter, Enter to launch, Esc to close"
-        self.search.set_placeholder_text("搜索应用 (" + hint + ")..." if desktop_theme()["desktop_language"]() == "zh-CN"
-                                         else hint + "...")
+        self.search.set_placeholder_text(hint + "..." if english else "搜索应用 (" + hint + ")...")
+        self.search.set_tooltip_text("Search names, descriptions and categories" if english else "按名称、说明或分类搜索")
         self.search.get_style_context().add_class("search-entry")
         self.search.connect("changed", self.on_search_changed)
         self.search.connect("activate", self.on_activate_selected)
-        vbox.pack_start(self.search, False, False, 0)
+        controls.pack_start(self.search, True, True, 0)
+
+        self.category = Gtk.ComboBoxText()
+        self.category.get_style_context().add_class("categories")
+        self.category.set_tooltip_text("Filter by category" if english else "按分类筛选")
+        self.category.append("all", "All apps" if english else "全部应用")
+        present = {key for app in self.apps for key in app["categories"]}
+        for key in CATEGORIES:
+            if key in present:
+                self.category.append(key, category_label(key, language))
+        self.category.set_active_id("all")
+        self.category.connect("changed", self.on_search_changed)
+        controls.pack_end(self.category, False, False, 0)
+
+        self.empty = Gtk.Label(label="No matching apps" if english else "未找到匹配的应用")
+        self.empty.get_style_context().add_class("app-label")
+        vbox.pack_start(self.empty, False, False, 0)
 
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -426,6 +494,7 @@ class OmarchyAppGrid(Gtk.Window):
             child = Gtk.FlowBoxChild()
             child.app_data = app
             btn = Gtk.Button()
+            btn.set_tooltip_text(app["tooltip"])
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.connect("clicked", lambda _b, a=app: self._launch_and_quit(a))
@@ -465,18 +534,20 @@ class OmarchyAppGrid(Gtk.Window):
         self.search.grab_focus()
 
     def filter_func(self, child):
-        q = self.search.get_text().strip().lower()
-        if not q:
-            return True
-        return q in child.app_data["search"]
+        category = self.category.get_active_id()
+        q = self.search.get_text().strip().casefold()
+        return (category == "all" or category in child.app_data["categories"]) and q in child.app_data["search"]
 
     def get_visible_children(self):
         return [c for c in self.flow.get_children() if self.filter_func(c)]
 
     def select_first_visible(self):
         vis = self.get_visible_children()
+        self.empty.set_visible(not vis)
         if vis:
             self.flow.select_child(vis[0])
+        else:
+            self.flow.unselect_all()
 
     def on_search_changed(self, _entry):
         self.flow.invalidate_filter()
@@ -491,7 +562,7 @@ class OmarchyAppGrid(Gtk.Window):
 
     def on_activate_selected(self, _entry):
         sel = self.flow.get_selected_children()
-        if sel:
+        if sel and self.filter_func(sel[0]):
             self._launch_and_quit(sel[0].app_data)
 
     def move_selection(self, delta):
@@ -508,6 +579,8 @@ class OmarchyAppGrid(Gtk.Window):
         if key == Gdk.KEY_Escape:
             Gtk.main_quit()
             return True
+        if self.category.has_focus():
+            return False
         if key == Gdk.KEY_Return or key == Gdk.KEY_KP_Enter:
             self.on_activate_selected(None)
             return True

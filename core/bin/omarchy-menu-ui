@@ -464,7 +464,9 @@ def tools():
 
 
 def software_route(key):
-    return sibling("omarchy-software.py")["canonical"](key)
+    if key.startswith(("install.ai.", "remove.ai.")):
+        return sibling("omarchy-software.py")["canonical"](key)
+    return key
 
 
 def bar_state(key):
@@ -527,7 +529,13 @@ class MenuModel:
     def __init__(self, menu, zh):
         self.menu, self.zh = prepared_menu(menu), zh
         self.groups = {key.rpartition(".")[0] for key in self.menu}
-        self.extras = {**actions()["routes"](english()), **tools()["routes"](english())}
+        self.extras = {}
+        for provider in (actions, tools):
+            try:
+                self.extras.update(provider()["routes"](english()))
+            except OSError as error:
+                # A denied optional device probe must not take down unrelated menus.
+                print(f"Menu capabilities: {error}", file=sys.stderr)
         self.software = None
         self.usable = {}
 

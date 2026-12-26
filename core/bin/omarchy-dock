@@ -185,7 +185,9 @@ def parse_tree(tree):
             workspace = node.get("id", node.get("name"))
         if node.get("focused"):
             focused = workspace
-        if node.get("fullscreen_mode"):
+        # Sway sets fullscreen_mode on the workspace itself, even when empty.
+        # Only a fullscreen view or split should suppress the dock.
+        if kind in ("con", "floating_con") and node.get("fullscreen_mode"):
             fullscreen.add(workspace)
         for children in ("floating_nodes", "nodes"):
             stack.extend((child, workspace) for child in reversed(node.get(children, [])))
