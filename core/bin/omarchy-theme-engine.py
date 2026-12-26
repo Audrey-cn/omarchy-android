@@ -8,7 +8,7 @@ Alacritty, and Sway, and hot-reloads the live Wayland desktop!
 """
 import fcntl
 import os
-from os.path import islink
+from os.path import islink, lexists
 from pathlib import Path
 import sys
 import glob
@@ -32,7 +32,9 @@ RUNTIME_SWAY = "/tmp/omarchy-sway.conf"
 # before the first restore, including on installations without a desktop DEB.
 FACTORY_SWAY = "e4aa7c5f048879f11c2a5e8fdf05a456b86d952972334e3bc8446b9881436725"
 
-def load_bar_inset(path="/root/.config/omarchy/bar-inset"):
+def load_bar_inset(path=None):
+    if path is None:
+        path = Path(CONFIG_DIR) / "omarchy/bar-inset"
     try:
         with open(path, encoding="utf-8") as stream:
             return max(0, min(64, int(stream.read().strip())))
@@ -286,8 +288,8 @@ def render_keybindings(mode, exec_term, exec_apps, exec_menu, exec_keys):
         lines.append("bindsym $alt+Tab focus right")
     return "\n".join(lines) + "\n"
 
-def render_configs(theme_name):
-    """Render without touching live files. Old releases had no generation receipt."""
+def render_styles(theme_name):
+    """Build the theme files without probing outputs or touching the running desktop."""
     tpath = f"{OMARCHY_PATH}/themes/{theme_name}"
     configs = {}
     colors = parse_toml(f"{tpath}/colors.toml")
@@ -704,6 +706,14 @@ margin=10
 default-timeout=4000
 """
     configs[f"{CONFIG_DIR}/mako/config"] = mako_cfg
+    return palette, configs
+
+
+def render_configs(theme_name):
+    """Render without touching live files. Old releases had no generation receipt."""
+    palette, configs = render_styles(theme_name)
+    bg, fg, accent = palette["background"], palette["foreground"], palette["accent"]
+    c = [palette[f"color{i}"] for i in range(16)]
 
     # 5. Update Sway Wayland Compositor Config (Matches Omarchy looknfeel.conf & tiling-v2.conf)
     saved_scale = "1.5"
@@ -776,21 +786,207 @@ floating_modifier $mod normal
     return palette, configs
 
 
+def linked_config(path):
+    return islink(path) or any(islink(p) for p in path.parents
+                               if p.is_relative_to(CONFIG_DIR) or p.is_relative_to(STATE_DIR))
+
+
+def style_fragment(css):
+    """Recognize simple global overrides, not a stylesheet with its own layout or imports."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S).strip()
+    properties = set()
+    while css:
+        rule = re.match(r"(?:\*|window(?:#waybar)?)\s*\{([^{}@]*)\}", css)
+        if not rule:
+            return False
+        for item in rule[1].strip().rstrip(";").split(";"):
+            key, _, value = item.partition(":")
+            key = key.strip()
+            if not value.strip() or key not in {
+                    "font-size", "font-family", "font-weight", "font-style", "color", "background-color"}:
+                return False
+            properties.add(key)
+        css = css[rule.end():].strip()
+    return bool(properties) and not {"color", "background-color"} <= properties
+
+
+CLOCK_FORMATS = {
+    "sunday-24h": "%A %H:%M", "sunday-12h": "%A %I:%M %p",
+    "sunday-seconds-24h": "%A %H:%M:%S", "sunday-seconds-12h": "%A %I:%M:%S %p",
+    "time-24h": "%H:%M", "time-12h": "%I:%M %p",
+    "date-24h": "%a %e %b %H:%M", "date-12h": "%a %e %b %I:%M %p",
+    "week": "%e %B W%V %Y", "iso": "%Y-%m-%d %H:%M",
+    "stacked-24h": "%H\n—\n%M", "stacked-12h": "%I\n—\n%M\n%p",
+    "stacked-date": "%d\n%b\nW%V\n'%y", "stacked-time": "%H\n%M",
+}
+BAR_BACKGROUNDS = {"clear": "transparent", "glassy": "alpha(@background, 0.72)", "opaque": "@background"}
+BAR_SETTINGS = {
+    "position": {"top", "bottom", "left", "right"},
+    "background": set(BAR_BACKGROUNDS),
+    "inset": {str(px) for px in range(65)},
+    "clock": {key for key in CLOCK_FORMATS if not key.startswith("stacked-")},
+    "vertical-clock": {key for key in CLOCK_FORMATS if key.startswith("stacked-")},
+    "battery-percentage": {"on", "off"},
+}
+
+
+def bar_setting(key):
+    path = Path(CONFIG_DIR) / "omarchy" / f"bar-{key}"
+    if linked_config(path) or not path.is_file():
+        return None
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+        return value if value in BAR_SETTINGS[key] else None
+    except (OSError, ValueError):
+        return None
+
+
+def waybar_profile():
+    """Identify exact factory modules without parsing or normalizing a user's JSONC."""
+    folder = Path(CONFIG_DIR) / "waybar"
+    bare, config, style = folder / "config", folder / "config.jsonc", folder / "style.css"
+    if not style.is_file():
+        style = None
+    if not config.is_file():
+        return bare if bare.is_file() else None, style, None, False
+    if linked_config(config):
+        return config, style, None, False
+    _, defaults = render_styles(saved_selection()[0])
+    if config.read_bytes() != defaults[str(config)].encode("utf-8"):
+        return config, style, None, False
+    if lexists(bare):
+        # A previous restore may have created stock JSONC beside a personal config.
+        return bare if bare.is_file() else config, style, None, False
+    if not style or linked_config(style):
+        return config, style, None, False
+    css = style.read_text(encoding="utf-8")
+    partial = style_fragment(css)
+    if not partial and css != defaults[str(style)]:
+        # Changing the inset alters the next template. Until the next restore
+        # the old generated CSS still matches its exact generation receipt.
+        if load_receipt().get(str(style)) != hashlib.sha256(css.encode("utf-8")).hexdigest():
+            return config, style, None, False
+    return config, style, defaults, partial
+
+
+def save_bar_setting(key, value):
+    """Persist only our own preference, never edit the underlying JSONC or CSS."""
+    if value not in BAR_SETTINGS.get(key, ()):
+        raise ValueError("不支持这个顶栏选项")
+    if waybar_profile()[2] is None:
+        raise ValueError("顶栏配置由用户管理，请在 Waybar 配置中调整")
+    path = Path(CONFIG_DIR) / "omarchy" / f"bar-{key}"
+    if linked_config(path) or (lexists(path) and bar_setting(key) is None):
+        raise ValueError("已有自定义顶栏偏好，未覆盖原文件")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+        target = Path(stage) / "preference"
+        target.write_text(value, encoding="utf-8")
+        target.replace(path)
+    vertical = bar_setting("position") in ("left", "right")
+    if key == "clock" and vertical:
+        return "切换到上方或下方时生效"
+    if key == "vertical-clock" and not vertical:
+        return "切换到左侧或右侧时生效"
+    return None
+
+
+def temporary_panel_file(runtime, tool, extension, contents):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=runtime,
+                                     prefix=f"omarchy-{tool}-", suffix=extension, delete=False) as out:
+        out.write(contents)
+        return Path(out.name)
+
+
+def runtime_waybar(config, style, defaults, partial, runtime):
+    base = defaults[str(style)]
+    modules = json.loads(defaults[str(config)])
+    position = bar_setting("position") or "top"
+    modules["position"] = position
+    vertical = position in ("left", "right")
+    if vertical:
+        modules.pop("height", None)
+        modules["width"] = 54
+        modules["clock"]["format-alt"] = "{:%m\n%d}"
+        inset = load_bar_inset()
+        base += f"""
+.modules-left {{ margin-left: 0; margin-top: {inset}px; }}
+.modules-right {{ margin-right: 0; margin-bottom: {inset}px; }}
+#clock, #custom-ime, #custom-power {{ padding: 2px 0; margin: 0; }}
+"""
+    clock = (bar_setting("vertical-clock") or "stacked-time") if vertical else bar_setting("clock")
+    if clock:
+        modules["clock"]["format"] = "{:" + CLOCK_FORMATS[clock] + "}"
+        if "%S" in CLOCK_FORMATS[clock]:
+            modules["clock"]["interval"] = 1
+    if bar_setting("battery-percentage") == "off":
+        # The factory command emits a glyph followed by a space and the percentage.
+        modules["custom/power"]["exec"] += " | cut -d ' ' -f 1"
+    background = bar_setting("background")
+    if background:
+        # The parent and all descendants have an opaque background by default.
+        base += f"""
+window#waybar {{ background-color: {BAR_BACKGROUNDS[background]}; }}
+window#waybar * {{ background-color: transparent; }}
+"""
+    if modules != json.loads(defaults[str(config)]):
+        config = temporary_panel_file(runtime, "waybar", ".jsonc", json.dumps(modules, ensure_ascii=False))
+    if partial or vertical or background or style.read_text(encoding="utf-8") != base:
+        extra = f'@import url("{style.as_uri()}");\n' if partial else ""
+        style = temporary_panel_file(runtime, "waybar", ".css", base + extra)
+    return config, style, base if partial else None
+
+
+def panel_files(tool, runtime="/tmp"):
+    """Resolve the user's files first. Layer only a small override on a stock panel."""
+    folder = Path(CONFIG_DIR) / tool
+    style = folder / "style.css"
+    if not style.is_file():
+        style = None
+    if tool == "waybar":
+        try:
+            config, style, defaults, partial = waybar_profile()
+            if defaults is not None:
+                return runtime_waybar(config, style, defaults, partial, runtime)
+        except (OSError, ValueError):
+            config = folder / "config.jsonc"
+            if not config.is_file():
+                config = folder / "config"
+        return config if config and config.is_file() else None, style, None
+    if lexists(folder / "config"):
+        # A personal Wofi config may specify its own style path.
+        return None, None, None
+    try:
+        if style and not linked_config(style) and style_fragment(style.read_text(encoding="utf-8")):
+            base = render_styles(saved_selection()[0])[1][str(style)]
+            css = base + f'@import url("{style.as_uri()}");\n'
+            return None, temporary_panel_file(runtime, "wofi", ".css", css), base
+    except (OSError, ValueError):
+        pass
+    return None, style, None
+
+
+def load_receipt():
+    try:
+        hashes = json.loads((Path(STATE_DIR) / "theme-files.json").read_text(encoding="utf-8"))
+        return hashes if isinstance(hashes, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def publish_configs(configs, previous):
     """Adopt exact factory output only. Leave unknown and edited files alone."""
     receipt = Path(STATE_DIR) / "theme-files.json"
-    try:
-        hashes = json.loads(receipt.read_text(encoding="utf-8"))
-        if not isinstance(hashes, dict):
-            hashes = {}
-    except (OSError, ValueError):
-        hashes = {}
+    hashes = load_receipt()
     for name, text in configs.items():
         path = Path(name)
         # A user's dotfiles may be links into a separate checkout. Do not
         # follow those links or even create directories inside them.
-        if islink(path) or any(islink(p) for p in path.parents
-                               if p.is_relative_to(CONFIG_DIR) or p.is_relative_to(STATE_DIR)):
+        if linked_config(path):
+            continue
+        # Never shadow an existing extensionless Waybar config, or introduce
+        # a style override into a directory already managed by a user config.
+        if path.parent.name in {"wofi", "waybar"} and lexists(path.parent / "config"):
             continue
         data = text.encode("utf-8")
         expected = hashlib.sha256(data).hexdigest()

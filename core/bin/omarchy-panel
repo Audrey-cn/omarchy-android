@@ -575,16 +575,18 @@ class OmarchyPanel(Gtk.Window):
 
     def apply_bar_inset(self, px):
         px = max(0, min(64, int(px)))
-        os.makedirs("/root/.config/omarchy", exist_ok=True)
-        open("/root/.config/omarchy/bar-inset", "w").write(str(px))
-        css_path = "/root/.config/waybar/style.css"
-        if os.path.exists(css_path):
-            txt = open(css_path, "r", encoding="utf-8").read()
-            txt = re.sub(r"margin-left:\s*\d+px;", f"margin-left: {px}px;", txt, count=1)
-            txt = re.sub(r"margin-right:\s*\d+px;", f"margin-right: {px}px;", txt, count=1)
-            open(css_path, "w", encoding="utf-8").write(txt)
-        subprocess.Popen(["/usr/local/bin/launch-waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            engine = os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-theme-engine.py")
+            runpy.run_path(engine)["save_bar_setting"]("inset", str(px))
+        except (OSError, ValueError) as exc:
+            self.refresh_monitor_ui()
+            self.inset_title.set_text(str(exc) if isinstance(exc, ValueError) else "无法保存顶栏边距，请检查配置目录")
+            return
         self.refresh_monitor_ui()
+        try:
+            subprocess.Popen(["/usr/local/bin/launch-waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            self.inset_title.set_text("边距已保存，顶栏启动失败，请重新打开桌面")
 
     def refresh_monitor_ui(self):
         lw = int(round(self._pw / self._cur_scale))
