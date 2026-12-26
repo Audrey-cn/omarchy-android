@@ -1,4 +1,5 @@
 """Exercise Android cold boot and recovery against an isolated guest file tree."""
+import json
 import os
 from pathlib import Path
 import runpy
@@ -43,10 +44,21 @@ class AndroidDisplayTests(unittest.TestCase):
             self.addCleanup(mock.stop)
             return mock.start()
 
-        start(patch.dict(os.environ, OMARCHY_APK_VERSION_NAME="1.0.7"))
+        start(patch.dict(os.environ, OMARCHY_APK_VERSION_NAME="1.0.7", SWAYSOCK=""))
         self.execl = start(patch("os.execl", side_effect=SystemExit(0)))
         self.spawn = start(patch("subprocess.Popen"))
         self.launch = start(patch("subprocess.run"))
+
+    def socket_path(self, number=1, active=True):
+        path = self.runtime / f"sway-ipc.0.{number}.sock"
+        listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(listener.close)
+        listener.bind(str(path))
+        if active:
+            listener.listen(32)
+        else:
+            listener.close()  # A crashed compositor leaves a real socket inode.
+        return str(path)
 
     def test_only_known_omarchy_startup_commands_change_and_production_keeps_its_bridge(self):
         source = (JAVA_ROOT / "ui/page/ContainerMainViewModel.kt").read_text()
@@ -70,8 +82,10 @@ class AndroidDisplayTests(unittest.TestCase):
             self.execl.assert_called_with(self.engine, str(self.engine), *args)
         self.spawn.assert_not_called()
 
-    def test_partial_user_settings_keep_their_bytes_and_start_the_system_bar(self):
+    def test_partial_user_settings_get_a_private_bar_without_mpd_or_host_metrics(self):
         self.engine.write_text("old")
+        target = self.socket_path()
+        self.socket_path(2, active=False)
         for path in (self.sway, self.bar / "style.css", self.state / "theme.name",
                      self.home / ".config/wofi/grid.css", self.home / ".config/mako/config"):
             with self.subTest(path=path):
@@ -80,7 +94,18 @@ class AndroidDisplayTests(unittest.TestCase):
                 self.main("production", "theme")
                 self.assertEqual(path.read_text(), "personal")
                 self.assertFalse((self.bar / "config.jsonc").exists())
-                self.assertEqual(self.spawn.call_args.args[0], ["waybar"])
+                args = self.spawn.call_args.args[0]
+                self.assertEqual(args[:2], ["waybar", "-c"])
+                fallback = Path(args[2])
+                self.assertEqual(fallback.parent, self.runtime)
+                self.assertEqual(fallback.stat().st_mode & 0o077, 0)
+                config = json.loads(fallback.read_text())
+                self.assertEqual(config["modules-left"], ["sway/workspaces"])
+                self.assertEqual(config["modules-center"], ["clock"])
+                self.assertEqual(config["modules-right"], ["sway/mode"])
+                self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
+                if path.name == "style.css":
+                    self.assertEqual(args[3:], ["-s", str(path)])
                 self.execl.assert_not_called()
                 path.unlink()
                 shutil.copyfile(ROOT / "core/config/sway/config", self.sway)
@@ -89,6 +114,27 @@ class AndroidDisplayTests(unittest.TestCase):
         self.execl.assert_not_called()
         self.assertFalse((self.runtime / "not-created").exists())
 
+    def test_user_config_with_or_without_a_style_never_falls_back_to_stock(self):
+        self.engine.write_text("old")
+        target = self.socket_path()
+        for name in ("config", "config.jsonc"):
+            config = self.bar / name
+            config.write_text('{"modules-left":["custom/mine"]}')
+            self.main("production", "theme")
+            self.assertEqual(self.spawn.call_args.args[0], ["waybar", "-c", str(config)])
+            self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
+            self.assertEqual(config.read_text(), '{"modules-left":["custom/mine"]}')
+            if name == "config":
+                style = self.bar / "style.css"
+                style.write_text("/* personal */")
+                self.main("production", "theme")
+                self.assertEqual(self.spawn.call_args.args[0],
+                                 ["waybar", "-c", str(config), "-s", str(style)])
+                style.unlink()
+            config.unlink()
+        self.assertFalse(list(self.runtime.glob("omarchy-waybar-*.jsonc")))
+        self.execl.assert_not_called()
+
     def test_existing_bar_and_single_sway_background_use_private_alias(self):
         self.engine.write_text("old")
         (self.bar / "config.jsonc").write_text("{}")
@@ -96,34 +142,54 @@ class AndroidDisplayTests(unittest.TestCase):
         image = self.home / "选图 $(echo ok);,demo.png"
         image.write_bytes(b"image")
         (self.state / "background.path").write_text(str(image) + "\n")
-        with socket.socket(socket.AF_UNIX) as ipc, socket.socket(socket.AF_UNIX) as second:
-            ipc.bind(str(self.runtime / "sway-ipc.0.1.sock"))
+        target = self.socket_path()
+        stale = self.socket_path(2, active=False)
+        with patch.dict(os.environ, SWAYSOCK=stale):
             for path in (image, self.state / "background.png"):
                 path.write_bytes(b"image")
                 self.launch.reset_mock()
                 self.main("production", "theme")
                 command = self.launch.call_args_list[0].args[0]
-                self.assertEqual(command[0], "swaymsg")
+                self.assertEqual(command[:3], ["swaymsg", "-s", target])
                 self.assertNotIn(image.name, command[-1])
                 alias = Path(command[-1].split(" bg ")[1].removesuffix(" fill"))
                 self.assertEqual(alias.resolve(), path)
-                self.launch.assert_called_with([self.bin / "launch-waybar"], check=True)
-            second.bind(str(self.runtime / "sway-ipc.0.2.sock"))
-            self.launch.reset_mock()
-            self.main("production", "theme")
-            self.launch.assert_called_once_with([self.bin / "launch-waybar"], check=True)
+                self.launch.assert_called_with([self.bin / "launch-waybar"],
+                                               env=dict(os.environ, SWAYSOCK=target), check=True)
         self.spawn.assert_not_called()
         self.execl.assert_not_called()
+
+    def test_multiple_live_sessions_need_an_explicit_target_for_both_bar_and_wallpaper(self):
+        self.engine.write_text("old")
+        (self.state / "background.png").write_bytes(b"image")
+        stale = self.socket_path(active=False)
+        with self.assertRaises(SystemExit):
+            self.main("production", "theme")
+        self.socket_path(2)
+        target = self.socket_path(3)
+        for selected in ("", stale):
+            with patch.dict(os.environ, SWAYSOCK=selected), self.assertRaises(SystemExit):
+                self.main("production", "theme")
+        self.launch.assert_not_called()
+        self.spawn.assert_not_called()
+        with patch.dict(os.environ, SWAYSOCK=target):
+            self.main("production", "theme")
+        self.assertEqual(self.launch.call_args.args[0][:3], ["swaymsg", "-s", target])
+        self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
 
     def test_read_only_legacy_recovery_redirects_only_restore_and_keeps_timeout(self):
         self.engine.write_text("old")
         self.sway.write_text("edited")
+        self.socket_path()
+        target = self.socket_path(2)
+        (self.state / "background.png").write_bytes(b"image")
         self.recovery.write_text('''import subprocess
 def main():
     subprocess.run(["swaymsg", "reload"], check=True)
-    subprocess.run(["/usr/local/bin/omarchy-theme-engine.py", "restore"], check=True, timeout=7)
+    subprocess.run(["/usr/local/bin/omarchy-theme-engine.py", "restore"],
+                   env={"SWAYSOCK": TARGET}, check=True, timeout=7)
     return 0
-''')
+'''.replace("TARGET", repr(target)))
         before = self.recovery.read_bytes()
         self.module["LEGACY_RECOVERY"] = self.module["digest"](self.recovery)
         with patch.object(sys, "path", sys.path.copy()), self.assertRaises(SystemExit) as result:
@@ -131,7 +197,11 @@ def main():
         self.assertEqual(result.exception.code, 0)
         self.assertEqual(self.launch.call_args_list[0].args[0], ["swaymsg", "reload"])
         self.launch.assert_called_with([sys.executable, "-B", str(self.script), "production", "theme"],
-                                       check=True, timeout=7)
+                                       env={"SWAYSOCK": target}, check=True, timeout=7)
+        with patch.dict(os.environ, self.launch.call_args.kwargs["env"]):
+            self.main("production", "theme")
+        self.assertEqual(self.launch.call_args.args[0][:3], ["swaymsg", "-s", target])
+        self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
         self.assertEqual(self.recovery.read_bytes(), before)
         self.assertEqual(self.sway.read_text(), "edited")
         self.assertIs(subprocess.run, self.launch)

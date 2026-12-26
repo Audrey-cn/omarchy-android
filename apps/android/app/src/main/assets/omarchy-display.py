@@ -1,8 +1,10 @@
 """Compatibility for automatic Omarchy startup. Never edit the installed guest scripts."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,7 +38,7 @@ def pristine():
     state = HOME / ".local/state/omarchy/current"
     sway = config / "sway/config"
     targets = [config / name for name in (
-        "waybar/config.jsonc", "waybar/style.css", "wofi/style.css", "wofi/grid.css",
+        "waybar/config.jsonc", "waybar/config", "waybar/style.css", "wofi/style.css", "wofi/grid.css",
         "mako/config", "omarchy/current/theme/colors.toml")]
     targets += [state / name for name in (
         "theme.name", "theme/colors.toml", "theme/alacritty.toml", "theme-files.json",
@@ -49,30 +51,71 @@ def pristine():
     return True
 
 
+def sway_socket():
+    def active(path):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.2)
+                client.connect(str(path))
+            return True
+        except OSError:
+            return False
+
+    selected = os.environ.get("SWAYSOCK")
+    if selected and active(selected):
+        return selected
+    listeners = [str(p) for p in RUNTIME.glob("sway-ipc.*.sock") if active(p)]
+    return listeners[0] if len(listeners) == 1 else None
+
+
+def legacy_bar(target):
+    env = dict(os.environ, SWAYSOCK=target)
+    bar = HOME / ".config/waybar"
+    config, style = bar / "config.jsonc", bar / "style.css"
+    if config.is_file() and style.is_file():
+        subprocess.run([BIN / "launch-waybar"], env=env, check=True)
+        return
+    if not config.is_file():
+        config = bar / "config"
+    if not config.is_file():
+        # Ubuntu's sample config polls MPD and host metrics unavailable under PRoot.
+        with tempfile.NamedTemporaryFile(mode="w", prefix="omarchy-waybar-", suffix=".jsonc",
+                                         dir=RUNTIME, delete=False) as output:
+            json.dump({
+                "layer": "top", "position": "top", "height": 28,
+                "modules-left": ["sway/workspaces"], "modules-center": ["clock"],
+                "modules-right": ["sway/mode"],
+                "sway/workspaces": {"all-outputs": True, "format": "{name}",
+                                    "persistent-workspaces": {str(i): [] for i in range(1, 6)}},
+                "clock": {"format": "{:%H:%M}"},
+            }, output)
+            config = Path(output.name)
+    args = ["waybar", "-c", str(config)]
+    if style.is_file():
+        args.extend(["-s", str(style)])
+    with (RUNTIME / "waybar.log").open("ab") as log:
+        subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                         stderr=log, start_new_session=True)
+
+
 def legacy_display():
     """Use Sway's own background process. Never inject a user path into Sway IPC."""
+    target = sway_socket()
+    if not target:
+        raise SystemExit("No unambiguous live Sway session for legacy desktop")
     state = HOME / ".local/state/omarchy/current"
     try:
         bg = state / "background.png"
         if not bg.is_file():
             bg = Path((state / "background.path").read_text().rstrip("\n"))
         if bg.is_absolute() and bg.resolve().is_relative_to(HOME) and bg.is_file():
-            sockets = [p for p in RUNTIME.glob("sway-ipc.*.sock") if p.is_socket()]
-            if len(sockets) == 1:
-                alias = Path(tempfile.mkdtemp(prefix="omarchy-bg-", dir=RUNTIME)) / "image"
-                alias.symlink_to(bg)
-                subprocess.run(["swaymsg", "-s", str(sockets[0]), "output * bg " + str(alias) + " fill"],
-                               check=False, timeout=3)
+            alias = Path(tempfile.mkdtemp(prefix="omarchy-bg-", dir=RUNTIME)) / "image"
+            alias.symlink_to(bg)
+            subprocess.run(["swaymsg", "-s", target, "output * bg " + str(alias) + " fill"],
+                           check=False, timeout=3)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
         pass  # Wallpaper errors must not suppress the bar.
-    bar = HOME / ".config/waybar"
-    if (bar / "config.jsonc").is_file() and (bar / "style.css").is_file():
-        subprocess.run([BIN / "launch-waybar"], check=True)
-    else:
-        # Waybar searches user settings first, then /etc/xdg, for each missing file.
-        with (RUNTIME / "waybar.log").open("ab") as log:
-            subprocess.Popen(["waybar"], stdin=subprocess.DEVNULL, stdout=log,
-                             stderr=log, start_new_session=True)
+    legacy_bar(target)
 
 
 def recover_legacy(script, mode):
