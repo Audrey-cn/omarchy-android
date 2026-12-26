@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        if (openPendingMaintenance()) return
         if (savedInstanceState == null && !returnToLiveDesktop()) {
             resolveIntentAction(intent)
         }
@@ -210,10 +211,19 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (openPendingMaintenance()) return
         if (!returnToLiveDesktop(intent)) resolveIntentAction(intent)
     }
 
+    private fun openPendingMaintenance(): Boolean {
+        if (!com.fct.tc4.SystemMaintenance.blocked) return false
+        com.fct.tc4.ui.page.SystemMaintenanceActivity.open(this)
+        finish()
+        return true
+    }
+
     private fun returnToLiveDesktop(launchIntent: Intent? = intent): Boolean {
+        if (com.fct.tc4.SystemMaintenance.blocked) return true
         val action = launchIntent?.action
         val externalEntry = launchIntent?.data != null ||
             (action != null && action != Intent.ACTION_MAIN)

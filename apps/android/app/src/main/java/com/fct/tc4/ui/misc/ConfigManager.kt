@@ -56,6 +56,7 @@ object ConfigManager {
      * 将 Map 写回 yaml。
      */
     fun save(code: String, config: Map<String, Any>) {
+        check(code != "omarchy" || !com.fct.tc4.SystemMaintenance.blocked)
         val dir = configFile(code).parentFile!!
         dir.mkdirs()
         configFile(code).writeText(yaml.dump(config))

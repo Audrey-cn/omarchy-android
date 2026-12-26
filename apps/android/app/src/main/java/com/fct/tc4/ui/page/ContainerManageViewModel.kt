@@ -267,8 +267,10 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch(Dispatchers.IO) {
             _deleteState.value = DeleteState.InProgress
             try {
-                val dir = File(getApplication<Application>().dataDir, code)
-                if (dir.exists()) dir.deleteRecursively()
+                com.fct.tc4.SystemMaintenance.editingGuest(code) {
+                    val dir = File(getApplication<Application>().dataDir, code)
+                    if (dir.exists()) dir.deleteRecursively()
+                }
                 if (code == Global.autoLaunch) {
                     Global.autoLaunch = ""
                 }
@@ -509,7 +511,10 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
     }
 
     /** 执行实际的容器安装操作（解压 rootfs、修复权限、保存配置），调用方负责状态管理 */
-    private suspend fun performInstall(code: String, rawConfig: Map<String, Any>) {
+    private suspend fun performInstall(code: String, rawConfig: Map<String, Any>) =
+        com.fct.tc4.SystemMaintenance.editingGuest(code) { installExclusive(code, rawConfig) }
+
+    private suspend fun installExclusive(code: String, rawConfig: Map<String, Any>) {
         val app = getApplication<Application>()
         val cacheFile = File(app.filesDir, "rootfs.tar.zst")
 

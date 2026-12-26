@@ -343,6 +343,11 @@ class ContainerMainViewModel(
         currentCoroutineContext().ensureActive()
         bootScript.writeText("exec $resolvedBootCmd")
         sendStartupCommand("source ${bootScript.absolutePath}")
+        if (code == "omarchy") {
+            // Existing desktops also run the updater through PATH. Keep the
+            // hand-off out of user files and out of the offline upgrade PRoot.
+            sendStartupCommand(com.fct.tc4.SystemUpdateRequest.install(getApplication()))
+        }
 
         for (cmd in merged.postStartContainerCommands) {
             sendStartupCommand(cmd)

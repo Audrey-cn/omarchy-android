@@ -28,6 +28,7 @@ open class Tc4Application : Application() {
         super.onCreate()
         Global.init(this)
         OmarchyDesktopShutdown.register(this)
+        SystemMaintenance.initialize(this)
         OmarchyX11Overlay.register(this)
     }
 }

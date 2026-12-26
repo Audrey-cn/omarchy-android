@@ -1,0 +1,17 @@
+<resources>
+    <string name="maintenance_preparing">Closing the desktop and checking the system…</string>
+    <string name="maintenance_measuring">Checking available space…</string>
+    <string name="maintenance_copying">Copying Ubuntu and your Linux files…</string>
+    <string name="maintenance_verifying">Verifying the complete file tree. This may take several minutes.</string>
+    <string name="maintenance_index">Backup verified. Refreshing package lists…</string>
+    <string name="maintenance_upgrading">Upgrading Ubuntu packages…</string>
+    <string name="maintenance_audit">Checking installed packages…</string>
+    <string name="maintenance_space_error">Not enough space. Free space for a complete second copy of Ubuntu plus extra space for updates.</string>
+    <string name="maintenance_not_idle">Linux or its package manager is still running. Wait for it to stop and try again.</string>
+    <string name="maintenance_operation_error">The operation did not finish. Check available space, file permissions and your network before retrying.</string>
+    <string name="maintenance_invalid_guest">Install the Omarchy Ubuntu environment first.</string>
+    <string name="maintenance_journal_error">Cannot verify system state. Keep app data intact and reopen the app.</string>
+    <string name="maintenance_backup_done">Backup verified. Reopen Omarchy to start the desktop.</string>
+    <string name="maintenance_upgrade_done">Upgrade complete. The previous system is available to restore.</string>
+    <string name="maintenance_restore_done">System restored. The previous state is saved as a backup.</string>
+</resources>
