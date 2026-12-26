@@ -47,6 +47,7 @@ class AndroidDisplayTests(unittest.TestCase):
         start(patch.dict(os.environ, OMARCHY_APK_VERSION_NAME="1.0.7", SWAYSOCK=""))
         self.execl = start(patch("os.execl", side_effect=SystemExit(0)))
         self.spawn = start(patch("subprocess.Popen"))
+        self.spawn.return_value.wait.side_effect = subprocess.TimeoutExpired("waybar", 0.8)
         self.launch = start(patch("subprocess.run"))
 
     def socket_path(self, number=1, active=True):
@@ -100,12 +101,23 @@ class AndroidDisplayTests(unittest.TestCase):
                 self.assertEqual(fallback.parent, self.runtime)
                 self.assertEqual(fallback.stat().st_mode & 0o077, 0)
                 config = json.loads(fallback.read_text())
-                self.assertEqual(config["modules-left"], ["sway/workspaces"])
-                self.assertEqual(config["modules-center"], ["clock"])
-                self.assertEqual(config["modules-right"], ["sway/mode"])
+                self.assertEqual(config["modules-left"], ["custom/omarchy", "sway/workspaces"])
+                self.assertIn("clock", config["modules-center"])
+                self.assertIn("custom/power", config["modules-right"])
+                self.assertNotIn("mpd", config)
+                self.assertNotIn("cpu", config)
                 self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
+                self.assertEqual(args[3], "-s")
+                style = Path(args[4])
+                self.assertEqual(style.parent, self.runtime)
+                self.assertEqual(style.stat().st_mode & 0o077, 0)
+                css = style.read_text()
+                self.assertIn("background-color: @background", css)
+                self.assertIn("JetBrainsMono Nerd Font", css)
                 if path.name == "style.css":
-                    self.assertEqual(args[3:], ["-s", str(path)])
+                    self.assertTrue(css.endswith(f'@import url("{path.as_uri()}");\n'))
+                else:
+                    self.assertNotIn("@import", css)
                 self.execl.assert_not_called()
                 path.unlink()
                 shutil.copyfile(ROOT / "core/config/sway/config", self.sway)
@@ -113,6 +125,62 @@ class AndroidDisplayTests(unittest.TestCase):
         self.main("production", "initial")
         self.execl.assert_not_called()
         self.assertFalse((self.runtime / "not-created").exists())
+
+    def test_partial_profile_matches_desktop_bar_and_keeps_personal_css(self):
+        self.engine.write_text("raise RuntimeError('legacy engine must not run')")
+        style = self.bar / "style.css"
+        style.write_text("/* QA 05731198 */\n* { font-size: 13px; }\n")
+        (self.bar / "qa-05731198.jsonc").write_text("unrelated sample")
+        (self.state / "theme.name").write_text("saved")
+        share = self.home / ".local/share/omarchy"
+        palette = share / "themes/saved/colors.toml"
+        palette.parent.mkdir(parents=True)
+        palette.write_text("background = '#102030'\nforeground = '#f0e0d0'\n"
+                           "accent = \"#abcdef\"\ncolor8 = \"#654321\"\n")
+        inset = self.home / ".config/omarchy/bar-inset"
+        inset.parent.mkdir()
+        inset.write_text("41")
+        def original_files():
+            return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        before = original_files()
+        target = self.socket_path()
+        render = runpy.run_path(str(ROOT / "core/bin/omarchy-theme-engine.py"))["render_configs"]
+        with patch.dict(render.__globals__, OMARCHY_PATH=str(share), load_bar_inset=lambda: 41), \
+                patch("subprocess.check_output", return_value=""):
+            expected = render("saved")[1]
+        for mode, suffix in (("production", ""), ("acceptance", ".acceptance")):
+            with patch.dict(os.environ, OMARCHY_APK_VERSION_NAME="1.0.7" + suffix):
+                self.main(mode, "theme")
+            args = self.spawn.call_args.args[0]
+            self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
+            self.assertEqual(json.loads(Path(args[2]).read_text()),
+                             json.loads(expected["/root/.config/waybar/config.jsonc"]))
+            css = Path(args[4]).read_text()
+            self.assertEqual(css.split(), (expected["/root/.config/waybar/style.css"] +
+                                          f'@import url("{style.as_uri()}");\n').split())
+            self.assertEqual(before, original_files())
+        self.assertEqual(self.spawn.call_count, 2)
+        self.execl.assert_not_called()
+
+    def test_bad_palette_or_rejected_user_css_keeps_full_bar(self):
+        self.engine.write_text("old")
+        (self.state / "theme.name").write_text("../unknown")
+        (self.state / "theme").mkdir()
+        (self.state / "theme/colors.toml").write_text('background = "broken; @import bad"')
+        style = self.bar / "style.css"
+        style.write_text("invalid styling")
+        self.spawn.return_value.wait.side_effect = [1]
+        self.socket_path()
+        self.main("production", "initial")
+        first, retry = (call.args[0] for call in self.spawn.call_args_list)
+        self.assertEqual(first[:4], retry[:4])
+        self.assertIn("custom/audio", json.loads(Path(retry[2]).read_text())["modules-right"])
+        self.assertIn("@import", Path(first[4]).read_text())
+        css = Path(retry[4]).read_text()
+        self.assertNotIn("@import", css)
+        self.assertIn("@define-color background #1a1b26;", css)
+        self.assertIn("margin-left: 30px", css)
+        self.assertEqual(style.read_text(), "invalid styling")
 
     def test_user_config_with_or_without_a_style_never_falls_back_to_stock(self):
         self.engine.write_text("old")

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import socket
 import subprocess
@@ -70,6 +71,137 @@ def sway_socket():
     return listeners[0] if len(listeners) == 1 else None
 
 
+def bar_modules():
+    """Mirror the 1.0.35 bar without importing its destructive theme generator."""
+    panel = "GDK_BACKEND=wayland /usr/local/bin/omarchy-panel "
+    indicators = ("dnd", "night", "awake", "sudo", "rec")
+    modules = {
+        "reload_style_on_change": True, "layer": "top", "position": "top", "spacing": 0, "height": 28,
+        "modules-left": ["custom/omarchy", "sway/workspaces"],
+        "modules-center": [*(f"custom/ind-{name}" for name in indicators), "clock", "custom/update"],
+        "modules-right": ["tray", "custom/ime", "custom/agents", "custom/bluetooth", "custom/network",
+                          "custom/audio", "custom/monitor", "custom/power"],
+        "sway/workspaces": {
+            "disable-scroll": False, "all-outputs": True, "format": "{icon}",
+            "format-icons": {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5",
+                             "focused": "󱓻", "default": ""},
+            "persistent-workspaces": {str(i): [] for i in range(1, 6)},
+        },
+        "custom/omarchy": {
+            "format": "<span font='omarchy'>\ue900</span>", "on-click": "/usr/local/bin/omarchy-menu-ui",
+            "on-click-right": "alacritty &", "tooltip-format": "Omarchy 主菜单 (Alt + M) · 右键打开终端",
+        },
+        "clock": {"format": "{:%A %H:%M}", "format-alt": "{:%m月%d日 W%V %Y}",
+                  "tooltip-format": "左键打开日历 · 右键切换格式", "on-click": panel + "calendar"},
+        "custom/update": {"exec": "/usr/local/bin/omarchy-update-check", "return-type": "json",
+                          "interval": 1800, "signal": 11, "on-click": panel + "update"},
+        "tray": {"icon-size": 15, "spacing": 8},
+        "custom/ime": {
+            "exec": "/usr/local/bin/omarchy-ime-status", "return-type": "json", "interval": 2, "signal": 9,
+            "on-click": "/usr/local/bin/omarchy-toggle-ime",
+            "on-click-right": "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/omarchy-dbus.sock fcitx5-configtool &",
+        },
+        "custom/network": {"exec": "/usr/local/bin/omarchy-net-status", "return-type": "json",
+                           "interval": 5, "signal": 7, "tooltip": False, "on-click": panel + "network"},
+        "custom/power": {
+            "exec": (
+                "python3 -c \""
+                "import json; cap=None; chg=False\n"
+                "try:\n"
+                " cap=int(open('/sys/class/power_supply/battery/capacity').read().strip())\n"
+                " chg=open('/sys/class/power_supply/battery/status').read().strip().lower() in ('charging','full')\n"
+                "except Exception: pass\n"
+                "if cap is None:\n"
+                " try:\n"
+                "  d=json.load(open('/tmp/omarchy-host-status.json'))\n"
+                "  v=d.get('battery_level')\n"
+                "  cap=int(v) if v is not None else None\n"
+                "  chg=bool(d.get('battery_charging'))\n"
+                " except Exception: pass\n"
+                "if cap is None: print('󰂑 --')\n"
+                "else:\n"
+                " icons=('󰁺','󰁻','󰁼','󰁽','󰁾','󰁿','󰂀','󰂁','󰂂','󰁹')\n"
+                " ic='󰂄' if chg else icons[min(9,max(0,cap//10))]\n"
+                " print(f'{ic} {cap}%')\""
+            ),
+            "interval": 15, "tooltip": False, "on-click": panel + "power",
+        },
+    }
+    for name in indicators:
+        modules[f"custom/ind-{name}"] = {
+            "exec": f"/usr/local/bin/omarchy-indicator status {name}", "return-type": "json",
+            "interval": 30 if name == "rec" else 5, "signal": 10,
+            "on-click": f"/usr/local/bin/omarchy-indicator toggle {name}",
+        }
+    for name, icon in (("agents", "󰚩"), ("bluetooth", "󰂯"), ("audio", "󰕾"), ("monitor", "󰃠")):
+        modules[f"custom/{name}"] = {"format": icon, "tooltip": False, "on-click": panel + name}
+    modules["custom/audio"]["on-click-right"] = "pactl set-sink-mute @DEFAULT_SINK@ toggle"
+    return modules
+
+
+def bar_style():
+    state = HOME / ".local/state/omarchy/current"
+    themes = HOME / ".local/share/omarchy/themes"
+    settings = HOME / ".config/omarchy"
+    try:
+        name = (state / "theme.name").read_text().strip()
+    except (OSError, ValueError):
+        name = ""
+    if not name or name in (".", "..") or "/" in name or "\0" in name:
+        name = "tokyo-night"
+    colors = {}
+    for folder in (themes / name, state / "theme", settings / "current/theme", themes / "tokyo-night"):
+        try:
+            palette = (folder / "colors.toml").read_text()
+        except (OSError, ValueError):
+            continue
+        # Only interpolate validated palette values into GTK CSS.
+        colors = dict(re.findall(
+            r"""(?m)^\s*(background|foreground|accent|color8)\s*=\s*["'](#[0-9a-fA-F]{6})["']""", palette))
+        if colors:
+            break
+    bg = colors.get("background", "#1a1b26")
+    fg = colors.get("foreground", "#a9b1d6")
+    accent = colors.get("accent", "#7aa2f7")
+    muted = colors.get("color8", fg)
+    try:
+        bar_inset = max(0, min(64, int((settings / "bar-inset").read_text().strip())))
+    except (OSError, ValueError):
+        bar_inset = 30
+    return f"""@define-color background {bg};
+@define-color foreground {fg};
+@define-color accent {accent};
+@define-color muted {muted};
+* {{ background-color: @background; color: @foreground; border: none; border-radius: 0; min-height: 0; font-family: 'JetBrainsMono Nerd Font', 'Noto Sans CJK SC'; font-size: 12px; }}
+.modules-left {{ margin-left: {bar_inset}px; }}
+.modules-right {{ margin-right: {bar_inset}px; }}
+#workspaces button {{ all: initial; padding: 0 6px; margin: 0 1.5px; min-width: 9px; color: @foreground; font-family: 'JetBrainsMono Nerd Font'; font-size: 12px; }}
+#workspaces button.focused {{ color: @accent; }}
+#workspaces button.empty {{ opacity: 0.45; }}
+#cpu, #custom-battery, #custom-audio, #custom-network, #custom-bluetooth, #custom-agents, #custom-sudo-toggle, #custom-update, #custom-omarchy {{ min-width: 12px; margin: 0 7.5px; }}
+#custom-bluetooth, #custom-agents {{ color: @accent; }}
+#custom-update.needs-check {{ color: alpha(@foreground, 0.45); }}
+#custom-update.has-updates {{ color: @accent; }}
+#custom-update.interrupted {{ color: #e0af68; }}
+#clock {{ padding: 0 12px; font-weight: bold; }}
+#custom-ind-dnd, #custom-ind-night, #custom-ind-awake, #custom-ind-sudo, #custom-ind-rec {{ padding: 0 6px; font-size: 13px; }}
+#custom-ind-dnd.inactive, #custom-ind-night.inactive, #custom-ind-awake.inactive, #custom-ind-sudo.inactive, #custom-ind-rec.inactive {{ opacity: 0.42; }}
+#custom-ind-dnd.active, #custom-ind-night.active, #custom-ind-awake.active {{ color: @accent; opacity: 1.0; }}
+#custom-ind-sudo.active {{ color: #e0af68; opacity: 1.0; }}
+#custom-ime {{ padding: 0 8px; margin: 0 4px; font-weight: bold; }}
+#custom-ime.pinyin {{ color: @accent; }}
+#custom-agents, #custom-bluetooth, #custom-network, #custom-audio, #custom-monitor, #custom-power {{ padding: 0 8px; }}
+tooltip {{ padding: 4px 8px; border: 1px solid @accent; }}
+"""
+
+
+def private_bar_file(suffix, contents):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="omarchy-waybar-",
+                                     suffix=suffix, dir=RUNTIME, delete=False) as output:
+        output.write(contents)
+        return Path(output.name)
+
+
 def legacy_bar(target):
     env = dict(os.environ, SWAYSOCK=target)
     bar = HOME / ".config/waybar"
@@ -79,25 +211,31 @@ def legacy_bar(target):
         return
     if not config.is_file():
         config = bar / "config"
+    overlay = False
     if not config.is_file():
-        # Ubuntu's sample config polls MPD and host metrics unavailable under PRoot.
-        with tempfile.NamedTemporaryFile(mode="w", prefix="omarchy-waybar-", suffix=".jsonc",
-                                         dir=RUNTIME, delete=False) as output:
-            json.dump({
-                "layer": "top", "position": "top", "height": 28,
-                "modules-left": ["sway/workspaces"], "modules-center": ["clock"],
-                "modules-right": ["sway/mode"],
-                "sway/workspaces": {"all-outputs": True, "format": "{name}",
-                                    "persistent-workspaces": {str(i): [] for i in range(1, 6)}},
-                "clock": {"format": "{:%H:%M}"},
-            }, output)
-            config = Path(output.name)
+        # A partial profile cannot safely run the legacy full desktop restore.
+        config = private_bar_file(".jsonc", json.dumps(bar_modules(), ensure_ascii=False))
+        base = bar_style()
+        overlay = style.is_file()
+        # Let GTK resolve any nested imports relative to the original user file.
+        extra = f'@import url("{style.as_uri()}");\n' if overlay else ""
+        style = private_bar_file(".css", base + extra)
     args = ["waybar", "-c", str(config)]
     if style.is_file():
         args.extend(["-s", str(style)])
     with (RUNTIME / "waybar.log").open("ab") as log:
-        subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log,
-                         stderr=log, start_new_session=True)
+        def start(argv):
+            return subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=log, start_new_session=True)
+        process = start(args)
+        if overlay:
+            # Bad user CSS can make Waybar exit immediately. Retry the same
+            # modules with just the theme, never replacing a running process.
+            try:
+                if process.wait(timeout=0.8) > 0:
+                    start([*args[:-1], str(private_bar_file(".css", base))])
+            except subprocess.TimeoutExpired:
+                pass
 
 
 def bridge_already_showing(target, image):
