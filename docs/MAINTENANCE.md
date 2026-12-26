@@ -15,6 +15,8 @@
 | **⑤ 公开初装镜像 (`.tar.zst`)** | 供**新用户首次安装**的 Ubuntu 24.04 ARM64 完整基线（已装 ②③④） | `apps/android/container/`、`scripts/prepare-initial-image.py` | [`build-container.yml`](../.github/workflows/build-container.yml) | `desktop-ubuntu24-<shortsha>` + 目录 `desktop-images` | **仅新装使用**，老用户通过 ①②③④ 增量升级，无需重装镜像 |
 | **⑥ Ubuntu APT & 第三方应用** | 系统库（glibc/NSS/GTK 等）、CC Switch、Claude/Codex/Hermes 等 | `core/bin/omarchy-updates`、`core/bin/omarchy-installer.sh` | 上游源 / 厂商 Release | — | 桌面「更新」统一巡检，用户按需显式升级 |
 
+Android 内置 Ubuntu 的系统升级流程见[应用内备份与回滚](system-recovery.md)。
+
 > **一句话记忆**：
 > - 改 **Android 界面/悬浮手柄/X11/安装器** → 只发 **① APK**（~34 MB，2 分钟构建）；
 > - 改 **Linux 脚本/菜单/主题/启动器** → 只发 **② 桌面组件 `.deb`**（~93 KB，30 秒构建）；
