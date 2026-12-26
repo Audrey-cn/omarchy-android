@@ -200,7 +200,7 @@ class AndroidDisplayTests(unittest.TestCase):
         self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
 
     def test_empty_output_is_not_a_desktop_and_hidden_windows_block_exit(self):
-        target = "/tmp/sway-ipc.0.142.sock"
+        target = self.socket_path(142)
         active = [{"name": "X11-1", "active": True}]
         virtual = [{"name": "HEADLESS-1", "active": True}]
         def tree(children):
@@ -217,7 +217,7 @@ class AndroidDisplayTests(unittest.TestCase):
                 self.assertEqual(sock, target)
                 queries.append(query)
                 return replies.pop(0)
-            with patch.dict(self.module, ipc=ipc), patch("time.sleep"):
+            with patch.dict(self.module, ipc=ipc, no_clients=Mock(return_value=True)), patch("time.sleep"):
                 if hidden:
                     with self.assertRaisesRegex(RuntimeError, "preserv"):
                         self.module["prepare_display"](lambda: session)
@@ -230,8 +230,38 @@ class AndroidDisplayTests(unittest.TestCase):
         for bad in (virtual, [], [{"name":"X11-1","active":False}]):
             self.assertFalse(self.module["visible_x11"](bad))
 
+    def test_retry_requires_our_own_temporary_output_and_an_empty_session(self):
+        session = (self.socket_path(), "wayland-1")
+        output = [{"name": "HEADLESS-1", "id": 7, "active": True}]
+        workspace = {"type": "workspace", "nodes": [], "floating_nodes": [{"type": "floating_con"}]}
+        tree = {"type": "root", "nodes": [{"type": "output", "name": "HEADLESS-1", "nodes": [workspace]}]}
+        with patch.dict(self.module, ipc=Mock(side_effect=[[], [], [{"success": True}], output, tree])), patch("time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "preserv"):
+                self.module["prepare_display"](lambda: session)
+        workspace["floating_nodes"].clear()
+        with patch.dict(self.module, ipc=Mock(return_value=[dict(output[0], id=9)])):
+            with self.assertRaisesRegex(RuntimeError, "preserv"):
+                self.module["prepare_display"](lambda: session)
+        for empty in [False, True]:
+            replies = Mock(side_effect=[output, output, tree, output, tree])
+            with patch.dict(self.module, ipc=replies, no_clients=Mock(return_value=empty)), patch("time.sleep"):
+                if not empty:
+                    with self.assertRaises(RuntimeError):
+                        self.module["prepare_display"](lambda: session)
+                    self.launch.assert_not_called()
+                else:
+                    self.module["prepare_display"](Mock(side_effect=[session,session,session,None]))
+                    self.assertEqual(self.launch.call_args.args[0], ["swaymsg", "-s", session[0], "exit"])
+                self.assertNotIn("create_output", [call.args[1] for call in replies.call_args_list])
+
+    def test_require_an_explicit_empty_criteria_reply(self):
+        for code, data, expected in ((2, [{"success":False, "parse_error":False, "error":"No matching node."}], True),
+                                     (0, [{"success":True}], False), (2, [{"error":"Unrecognized command"}], False)):
+            self.launch.return_value = subprocess.CompletedProcess([], code, stdout=json.dumps(data))
+            self.assertEqual(self.module["no_clients"]("example"), expected)
+
     def test_recovery_preserves_healthy_and_ambiguous_sessions(self):
-        current = ("/tmp/sway-ipc.0.1.sock", "wayland-1")
+        current = (self.socket_path(), "wayland-1")
         active = [{"name": "X11-1", "active": True}]
         with patch("time.sleep"):
             for replies in ([active], [[], active], [[], [], [{"success": True}], active]):

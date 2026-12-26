@@ -164,42 +164,73 @@ def empty_workspace_tree(tree, name):
                     for node in tree["nodes"]))
 
 
-def prepare_display(session):
+def no_clients(target):
+    # Also cover views displaced from their workspaces during output loss.
+    probe = subprocess.run(["swaymsg", "-s", target, "-r", "[all] nop"],
+                           capture_output=True, timeout=1)
+    return probe.returncode == 2 and json.loads(probe.stdout) == [
+        {"success": False, "parse_error": False, "error": "No matching node."}]
+
+
+def temporary_output(target, outputs):
+    if (len(outputs) != 1 or outputs[0].get("active") is not True
+            or not outputs[0].get("name", "").startswith("HEADLESS-")):
+        return None
+    info = Path(target).stat()
+    return json.dumps([target, info.st_ino, info.st_ctime_ns, outputs[0]["name"], outputs[0].get("id")])
+
+
+def prepare_display(session, deadline=float("inf")):
     """A dead X11 backend can leave Sway IPC and the Wayland listener alive."""
     previous = session()
     if not previous:
         return
     target = previous[0]
+    record = RUNTIME / ".omarchy-recovery-output"
+    expected = None
     for _ in range(2):
         outputs = ipc(target, "get_outputs")
         if visible_x11(outputs):
             return
         if outputs != []:
-            raise RuntimeError("Unexpected output, preserving desktop")
+            expected = temporary_output(target, outputs)
+            if (not expected or record.is_symlink() or not record.is_file()
+                    or record.read_text() != expected):
+                raise RuntimeError("Unexpected output, preserving desktop")
+            break
         time.sleep(0.2)
     if session() != previous:
         raise RuntimeError("Display changed during recovery")
     # Ask Sway to reattach before considering a restart. On a disconnected
     # backend this can produce HEADLESS-1 instead, exposing hidden windows.
-    response = ipc(target, "create_output")
-    if not response or not all(row.get("success") for row in response):
-        raise RuntimeError("Cannot inspect disconnected desktop")
+    if not expected:
+        response = ipc(target, "create_output")
+        if not response or not all(row.get("success") for row in response):
+            raise RuntimeError("Cannot inspect disconnected desktop")
     for _ in range(2):
         time.sleep(0.25)
         outputs = ipc(target, "get_outputs")
         if visible_x11(outputs):
             return
-        if (len(outputs) != 1 or outputs[0].get("active") is not True
-                or not outputs[0].get("name", "").startswith("HEADLESS-")
-                or not empty_workspace_tree(ipc(target, "get_tree"), outputs[0]["name"])):
+        identity = temporary_output(target, outputs)
+        if not identity or (expected and expected != identity):
+            raise RuntimeError("Unexpected output, preserving desktop")
+        if not expected:
+            # A later retry must recognize only this output on this socket.
+            with tempfile.NamedTemporaryFile(mode="w", dir=RUNTIME, delete=False) as handle:
+                handle.write(identity)
+            Path(handle.name).replace(record)
+            expected = identity
+        if not empty_workspace_tree(ipc(target, "get_tree"), outputs[0]["name"]):
             raise RuntimeError("Desktop may contain open windows, preserving session")
-    if session() != previous:
-        raise RuntimeError("Refusing to replace a different desktop")
+    if session() != previous or time.monotonic() + 5 >= deadline or not no_clients(target):
+        raise RuntimeError("Cannot confirm safe restart, preserving desktop")
     print("Disconnected X11 backend, restarting empty Sway desktop", flush=True)
     subprocess.run(["swaymsg", "-s", target, "exit"], check=False, timeout=1)
     for _ in range(15):
         time.sleep(0.1)
         if not session():
+            record.unlink(missing_ok=True)
             return
     raise RuntimeError("Disconnected Sway did not exit")
 
@@ -218,7 +249,10 @@ def recover_known(script, mode):
         def session():
             return scope["session"](environment)
 
-        prepare_display(session)
+        bus = environment.get("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/omarchy-dbus.sock")
+        if not bus.startswith("unix:path=") or not scope["unix_listening"](bus[len("unix:path="):]):
+            raise RuntimeError("Guest D-Bus unavailable, preserving desktop")
+        prepare_display(session, deadline)
         original(environment, deadline)
         while time.monotonic() < deadline:
             current = session()
