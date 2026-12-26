@@ -14,4 +14,5 @@
     <string name="maintenance_backup_done">備份已驗證。重新開啟應用程式即可啟動桌面。</string>
     <string name="maintenance_upgrade_done">系統升級完成，已保留升級前的系統。</string>
     <string name="maintenance_restore_done">系統已還原，還原前的狀態已另存為備份。</string>
+    <string name="maintenance_preflight_error">Ubuntu 預檢未通過，未替換現有備份。請檢查版本、套件和未完成的更新。</string>
 </resources>

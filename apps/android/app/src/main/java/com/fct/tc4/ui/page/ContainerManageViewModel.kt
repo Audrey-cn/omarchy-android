@@ -242,12 +242,21 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
 
     fun updateContainerConfig(code: String, name: String, description: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val config = ConfigManager.load(code) ?: return@launch
-            val updated = config.toMutableMap().apply {
-                put("name", name)
-                put("description", description)
+            val saved = com.fct.tc4.SystemMaintenance.writeConfig(code) {
+                val config = ConfigManager.load(code) ?: return@writeConfig false
+                val updated = config.toMutableMap().apply {
+                    put("name", name)
+                    put("description", description)
+                }
+                ConfigManager.saveExclusive(code, updated)
             }
-            ConfigManager.save(code, updated)
+            if (saved != true) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), R.string.maintenance_busy,
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
             _containers.value = _containers.value.map {
                 if (it.code == code && it is ContainerItem.Loaded) {
                     it.copy(name = name, description = description)
@@ -577,7 +586,7 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
         Global.installedContainers += code
         val mergedConfig = rawConfig.toMutableMap()
         mergedConfig["code"] = code
-        ConfigManager.save(code, mergedConfig)
+        ConfigManager.saveExclusive(code, mergedConfig)
 
         loadContainers()
     }

@@ -40,8 +40,13 @@ object OmarchyDesktopShutdown {
 
     private var maintaining = false
     internal val hasSession get() = coordinator.hasSession
-    internal fun claimSession(owner: Any, stop: suspend () -> Unit): Boolean =
-        !com.fct.tc4.SystemMaintenance.blocked && coordinator.claim(owner, stop)
+    internal var hasOmarchySession = false
+        private set
+    internal fun claimSession(owner: Any, code: String, stop: suspend () -> Unit): Boolean {
+        if (com.fct.tc4.SystemMaintenance.blocked || !coordinator.claim(owner, stop)) return false
+        hasOmarchySession = code == "omarchy"
+        return true
+    }
 
     internal suspend fun stopForMaintenance() {
         check(!coordinator.isStopping)

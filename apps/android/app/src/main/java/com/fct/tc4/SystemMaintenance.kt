@@ -34,6 +34,8 @@ object SystemMaintenance {
     private val current = MutableStateFlow(MaintenanceState())
     private lateinit var app: Context
     private lateinit var snapshots: SystemSnapshots
+    private lateinit var tree: SystemTree
+    private var documentUsers = 0
     private val lock = Any()
     private var editing = false
     @Volatile private var unsafe = false
@@ -42,11 +44,11 @@ object SystemMaintenance {
     fun initialize(application: Application) {
         if (Application.getProcessName() != application.packageName) return
         app = application
-        val tree = SystemTree(app, ::progress)
+        tree = SystemTree(app, ::progress)
         snapshots = SystemSnapshots(app.dataDir, File(app.noBackupFilesDir, "system-snapshots"),
             tree::copy, tree::digest)
         try {
-            if (snapshots.needsReconciliation()) {
+            if (tree.needsReconciliation() || snapshots.needsReconciliation()) {
                 begin(null)
             } else {
                 current.value = idle(snapshots.status())
@@ -68,11 +70,30 @@ object SystemMaintenance {
         return current
     }
 
+    // Binder calls arrive off the main thread. Never hold a JVM monitor while
+    // doing IO or waiting for a client in a different process.
+    internal fun acquireDocumentAccess(): AutoCloseable? = synchronized(lock) {
+        if (blocked || editing) return null
+        documentUsers++
+        var open = true
+        AutoCloseable {
+            synchronized(lock) {
+                if (open) {
+                    open = false
+                    documentUsers--
+                }
+            }
+        }
+    }
+
+    internal fun <T> writeConfig(code: String, write: () -> T): T? =
+        if (code != "omarchy") write() else acquireDocumentAccess()?.use { write() }
+
     // Prevent import, deletion and a system operation from replacing the same directory.
     internal suspend fun <T> editingGuest(code: String, operation: suspend () -> T): T {
         if (code != "omarchy") return operation()
         synchronized(lock) {
-            check(!blocked && !editing) { app.getString(R.string.maintenance_busy) }
+            check(!blocked && !editing && documentUsers == 0) { app.getString(R.string.maintenance_busy) }
             editing = true
         }
         try {
@@ -91,7 +112,7 @@ object SystemMaintenance {
         synchronized(lock) {
             val state = current.value
             if (state.busy || (state.failed && action != MaintenanceAction.RESTORE)) return
-            if (editing || OmarchyDesktopShutdown.isStopping || unsafe) {
+            if (editing || documentUsers != 0 || OmarchyDesktopShutdown.isStopping || unsafe) {
                 current.value = state.copy(error = app.getString(if (unsafe)
                     R.string.maintenance_journal_error else R.string.maintenance_busy))
                 return
@@ -104,6 +125,7 @@ object SystemMaintenance {
             try {
                 check("omarchy" in Global.installedContainers || action == null)
                 if (OmarchyDesktopShutdown.hasSession) {
+                    if (!OmarchyDesktopShutdown.hasOmarchySession) throw MaintenanceFailure(R.string.maintenance_not_idle)
                     withContext(Dispatchers.IO) {
                         if (guestProcesses(packagesOnly = true)) throw MaintenanceFailure(R.string.maintenance_not_idle)
                     }
@@ -114,7 +136,10 @@ object SystemMaintenance {
                 Log.e("SystemMaintenance", "Operation $action stopped at ${current.value.progress}", e)
                 error = (e as? MaintenanceFailure)?.messageId ?: R.string.maintenance_operation_error
             }
-            val status = try { snapshots.status() } catch (_: Exception) {
+            val status = try {
+                check(!tree.needsReconciliation())
+                snapshots.status()
+            } catch (_: Exception) {
                 unsafe = true
                 null
             }
@@ -147,6 +172,7 @@ object SystemMaintenance {
                     delay(250)
                 }
                 if (guestProcesses()) throw MaintenanceFailure(R.string.maintenance_not_idle)
+                tree.reconcile()
                 snapshots.reconcile()
                 if (action == null) return
                 val root = File(app.dataDir, "omarchy")
@@ -158,14 +184,22 @@ object SystemMaintenance {
                 when (action) {
                     MaintenanceAction.BACKUP -> snapshots.backup()
                     MaintenanceAction.RESTORE -> snapshots.restore()
-                    MaintenanceAction.UPGRADE -> snapshots.upgrade {
-                        SystemAptUpgrade(app).run { stage ->
-                            progress(when (stage) {
-                                "update" -> R.string.maintenance_index
-                                "upgrade" -> R.string.maintenance_upgrading
-                                "verify" -> R.string.maintenance_audit
-                                else -> R.string.maintenance_preparing
-                            })
+                    MaintenanceAction.UPGRADE -> {
+                        val apt = SystemAptUpgrade(app)
+                        try {
+                            apt.preflight()
+                        } catch (cause: Exception) {
+                            throw MaintenanceFailure(R.string.maintenance_preflight_error).apply { initCause(cause) }
+                        }
+                        snapshots.upgrade {
+                            apt.run { stage ->
+                                progress(when (stage) {
+                                    "update" -> R.string.maintenance_index
+                                    "upgrade" -> R.string.maintenance_upgrading
+                                    "verify" -> R.string.maintenance_audit
+                                    else -> R.string.maintenance_preparing
+                                })
+                            }
                         }
                     }
                 }

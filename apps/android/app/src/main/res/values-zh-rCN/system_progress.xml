@@ -14,4 +14,5 @@
     <string name="maintenance_backup_done">备份已校验。重新打开应用即可启动桌面。</string>
     <string name="maintenance_upgrade_done">系统升级完成，已保留升级前的系统。</string>
     <string name="maintenance_restore_done">系统已恢复，恢复前的状态已另存为备份。</string>
+    <string name="maintenance_preflight_error">Ubuntu 预检未通过，未替换已有备份。请检查版本、软件包和未完成的更新。</string>
 </resources>

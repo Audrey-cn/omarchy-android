@@ -13,7 +13,11 @@ audit() {
     local report
     report=$(dpkg --audit 2>&1)
     [[ -z $report ]] || exit 1
-    apt-get check
+    if [[ ${1-} == --check-only ]]; then
+        apt-get -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= --simulate check
+    else
+        apt-get check
+    fi
 }
 noble() {
     grep -Fxq 'ID=ubuntu' /etc/os-release
@@ -29,7 +33,12 @@ noble
 absent "$policy"
 absent "$state/desktop-updater/pending.json"
 for pending in "$state"/runtimes/*/pending.json; do absent "$pending"; done
-audit
+audit "$@"
+if [[ ${1-} == --check-only ]]; then
+    stage ready
+    exit 0
+fi
+[[ $# == 0 ]] || exit 1
 
 # Keep both the guest's source selection and its keyrings. Failed refreshes
 # must not fall back to stale package lists or a third-party-only index.

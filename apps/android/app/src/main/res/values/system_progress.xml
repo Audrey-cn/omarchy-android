@@ -14,4 +14,5 @@
     <string name="maintenance_backup_done">Backup verified. Reopen Omarchy to start the desktop.</string>
     <string name="maintenance_upgrade_done">Upgrade complete. The previous system is available to restore.</string>
     <string name="maintenance_restore_done">System restored. The previous state is saved as a backup.</string>
+    <string name="maintenance_preflight_error">Ubuntu checks failed. The previous backup is unchanged. Check the release, packages and pending updates.</string>
 </resources>

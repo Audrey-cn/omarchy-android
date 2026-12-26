@@ -27,7 +27,7 @@ internal object SystemUpdateRequest {
         @Suppress("DEPRECATION")
         val watch = object : FileObserver(dir.path, FileObserver.CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
-                if (path != "request") return
+                if (path != "request" && path?.matches(Regex("request-[0-9]+")) != true) return
                 Handler(Looper.getMainLooper()).post {
                     if (observer !== this || !Global.x11SessionActive || SystemMaintenance.blocked) return@post
                     app.startActivity(Intent(app, SystemMaintenanceActivity::class.java)

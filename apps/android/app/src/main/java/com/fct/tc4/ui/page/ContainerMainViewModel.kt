@@ -264,7 +264,7 @@ class ContainerMainViewModel(
         }
         // Invalid/unavailable containers must not replace a live desktop's stop
         // handler. Claim only when this VM can take terminal ownership now.
-        if (!OmarchyDesktopShutdown.claimSession(this, ::stopDesktopGracefully)) {
+        if (!OmarchyDesktopShutdown.claimSession(this, code, ::stopDesktopGracefully)) {
             exited = true
             return false
         }
@@ -1055,7 +1055,9 @@ class ContainerMainViewModel(
 
 
     fun saveConfig() {
-        ConfigManager.save(code, config)
+        if (!ConfigManager.save(code, config)) {
+            _errorMessage.value = getApplication<Application>().getString(R.string.maintenance_busy)
+        }
     }
 
     class Factory(private val application: Application, private val code: String) : ViewModelProvider.Factory {

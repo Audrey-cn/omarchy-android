@@ -80,13 +80,26 @@ esac
         path.write_text("#!/bin/sh\nset -eu\n" + body)
         path.chmod(0o755)
 
-    def invoke(self, fail="", **extra):
+    def invoke(self, fail="", args=(), **extra):
         self.trace.write_text("")
         (self.root / "upgraded").unlink(missing_ok=True)
         env = dict(PATH=str(self.tools), GUEST=str(self.root), OMARCHY_RUNTIME_KIND="proot-app", FAIL=fail)
-        result = subprocess.run(["/bin/bash", str(self.script)], env={**env, **extra},
+        result = subprocess.run(["/bin/bash", str(self.script), *args], env={**env, **extra},
                                 capture_output=True, text=True, timeout=10)
         return result, self.trace.read_text().splitlines()
+
+    def test_read_only_preflight_before_rotating_a_backup(self):
+        result, trace = self.invoke(args=("--check-only",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["OMARCHY_APT_STAGE=preflight", "OMARCHY_APT_STAGE=ready"])
+        self.assertEqual(len(trace), 2)
+        self.assertIn("--simulate check", trace[-1])
+        self.assertFalse(self.policy.exists())
+        for error in ("pre-audit", "pre-check", "pre-dirty"):
+            result, trace = self.invoke(error, args=("--check-only",))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("STAGE=ready", result.stdout)
+            self.assertNotIn("upgrade", " ".join(trace))
 
     def test_existing_sources_and_noninteractive_upgrade_with_checks(self):
         result, trace = self.invoke()
@@ -233,6 +246,7 @@ fun main(args: Array<String>) {
         check(context.filesDir.list()!!.isEmpty())
         check(marker.readText() == "safe")
     }
+    launcher.preflight()
     launch("ok", true)
     launch("incomplete")
     launch("failed")
@@ -265,11 +279,15 @@ for arg in "$@"; do
     esac
 done
 test "$guest" = "$PWD/omarchy"
-test "$tmp" = "${PROOT_TMP_DIR%/ptrace}/tmp"
-test "$run" = "${PROOT_TMP_DIR%/ptrace}/run"
+test "$tmp" = "${PROOT_TMP_DIR%/p}/tmp"
+test "$run" = "${PROOT_TMP_DIR%/p}/run"
 test -s "$tmp/omarchy-system-upgrade.sh"
 test -d "$run"
 case "$*" in
+  *'/tmp/omarchy-system-upgrade.sh --check-only')
+    echo OMARCHY_APT_STAGE=preflight
+    echo OMARCHY_APT_STAGE=ready
+    exit 0;;
   *'/usr/bin/env -i '*OMARCHY_APK_VERSION_CODE=700*OMARCHY_APK_VERSION_NAME=7.acceptance*'/bin/bash --noprofile --norc /tmp/omarchy-system-upgrade.sh') ;;
   *) exit 91;;
 esac

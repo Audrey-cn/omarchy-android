@@ -14,7 +14,12 @@ import java.util.UUID
 
 /** Synchronous. The caller owns shutdown, an exclusive, verified cold backup and user consent. */
 class SystemAptUpgrade(private val context: Context) {
-    fun run(progress: (String) -> Unit) {
+    // Check the active guest before rotating a known-good snapshot. The
+    // upgrade repeats all checks on its verified working copy.
+    fun preflight() = launch(checkOnly = true) {}
+    fun run(progress: (String) -> Unit) = launch(checkOnly = false, progress)
+
+    private fun launch(checkOnly: Boolean, progress: (String) -> Unit) {
         val guest = File(context.dataDir.canonicalFile, "omarchy")
         val sbin = File(guest, "usr/sbin")
         val policy = File(sbin, "policy-rc.d")
@@ -24,11 +29,13 @@ class SystemAptUpgrade(private val context: Context) {
             Files.notExists(policy.toPath(), NOFOLLOW_LINKS)) { "Invalid Ubuntu guest or existing service policy" }
 
         val guard = "#!/bin/sh\n# Omarchy ${UUID.randomUUID()}\nexit 101\n".toByteArray()
-        val work = Files.createTempDirectory(context.filesDir.toPath(), "apt-")
+        // Keep PRoot scratch and translated /tmp paths short. Both PRoot and
+        // APT's temporary GnuPG home may need AF_UNIX socket pathnames.
+        val work = Files.createDirectory(context.filesDir.toPath().resolve("u" + UUID.randomUUID().toString().take(5)))
         try {
             val tmp = Files.createDirectory(work.resolve("tmp")).toFile()
             val run = Files.createDirectory(work.resolve("run")).toFile()
-            val trace = Files.createDirectory(work.resolve("ptrace")).toFile()
+            val trace = Files.createDirectory(work.resolve("p")).toFile()
             val script = "omarchy-system-upgrade.sh"
             context.assets.open(script).use { input ->
                 File(tmp, script).outputStream().use { input.copyTo(it) }
@@ -51,7 +58,8 @@ class SystemAptUpgrade(private val context: Context) {
                 "--bind=$tmp:/dev/shm", "--bind=$tmp:/tmp", "--bind=$run:/run",
                 "/usr/bin/env", "-i", "HOME=/root", "USER=root", "SHELL=/bin/bash", "TERM=dumb",
                 "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"
-            ) + identity + listOf("/bin/bash", "--noprofile", "--norc", "/tmp/$script")
+            ) + identity + listOf("/bin/bash", "--noprofile", "--norc", "/tmp/$script") +
+                if (checkOnly) listOf("--check-only") else emptyList()
             val builder = ProcessBuilder(command).directory(context.dataDir).redirectErrorStream(true)
             builder.environment().apply {
                 clear()
@@ -61,7 +69,7 @@ class SystemAptUpgrade(private val context: Context) {
                 put("PROOT_LOADER", library(runtime.loaderLibrary))
                 put("PROOT_LOADER_32", library(runtime.loader32Library))
             }
-            execute(builder, progress)
+            execute(builder, checkOnly, progress)
             check(Files.notExists(policy.toPath(), NOFOLLOW_LINKS)) { "Service policy cleanup failed" }
         } finally {
             try {
@@ -76,8 +84,9 @@ class SystemAptUpgrade(private val context: Context) {
         }
     }
 
-    private fun execute(builder: ProcessBuilder, progress: (String) -> Unit) {
-        val stages = listOf("preflight", "update", "upgrade", "verify", "complete")
+    private fun execute(builder: ProcessBuilder, checkOnly: Boolean, progress: (String) -> Unit) {
+        val stages = if (checkOnly) listOf("preflight", "ready")
+            else listOf("preflight", "update", "upgrade", "verify", "complete")
         var seen = 0
         val child = builder.start()
         try {
