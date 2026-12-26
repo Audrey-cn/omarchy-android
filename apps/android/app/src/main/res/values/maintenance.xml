@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="maintenance_overlay_entry" type="id" />
+    <string name="maintenance_title">System backup and rollback</string>
+    <string name="maintenance_overlay_summary">Back up Ubuntu, upgrade packages or restore a backup.</string>
+    <string name="maintenance_latest">Last full backup</string>
+    <string name="maintenance_none">No backup yet</string>
+    <string name="maintenance_actions">Back up and update Ubuntu</string>
+    <string name="maintenance_backup">Back up now</string>
+    <string name="maintenance_upgrade">Back up and upgrade system</string>
+    <string name="maintenance_restore">Restore system</string>
+    <string name="maintenance_restore_now">Restore pre-upgrade backup</string>
+    <string name="maintenance_scope">A full backup includes Ubuntu, installed software and files in the Linux system.</string>
+    <string name="maintenance_replacement">An upgrade first creates a full backup. New backups replace the previous one. Clearing app data or uninstalling the app deletes the backup.</string>
+    <string name="maintenance_undo_hint">Restoring keeps the current system as your next backup so you can undo the change.</string>
+    <string name="maintenance_failed">The upgrade did not finish. Restore the last backup before trying again.</string>
+    <string name="maintenance_error_title">The operation could not be completed.</string>
+    <string name="maintenance_done">Operation complete.</string>
+    <string name="maintenance_busy">A system operation is in progress. Please wait.</string>
+    <string name="maintenance_running">Save your work first. Continuing will close the Linux desktop and its apps.</string>
+    <string name="maintenance_changed">System status changed. Review the latest backup and try again.</string>
+    <string name="maintenance_confirm_backup">Create a full backup of the Linux system on this device? It will replace the previous backup.</string>
+    <string name="maintenance_confirm_upgrade">Create a full backup and upgrade Ubuntu 24.04 packages? The new backup will replace the previous one. Keep your network connected.</string>
+    <string name="maintenance_confirm_restore">Restore the Linux system and its files from %1$s? The current system will become the backup. Restore again to undo.</string>
+    <string name="maintenance_undo_restore">Undo recovery</string>
+    <string name="maintenance_incomplete_hint">This copy contains an incomplete upgrade. Make a new backup to replace it.</string>
+    <string name="maintenance_confirm_undo">Return to the incomplete upgrade from %1$s? The current system will be kept so you can restore it again. The desktop will remain unavailable until then.</string>
+</resources>

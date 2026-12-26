@@ -13,6 +13,7 @@ internal class DesktopShutdownCoordinator(
 ) {
     private data class Session(val owner: Any, val stop: suspend () -> Unit)
     private var session: Session? = null
+    val hasSession: Boolean get() = session != null
     var isStopping = false
         private set
 

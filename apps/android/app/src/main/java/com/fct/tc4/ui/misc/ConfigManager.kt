@@ -18,6 +18,7 @@
 package com.fct.tc4.ui.misc
 
 import android.content.Context
+import com.fct.tc4.SystemMaintenance
 import org.yaml.snakeyaml.Yaml
 import java.io.File
 
@@ -55,10 +56,15 @@ object ConfigManager {
     /**
      * 将 Map 写回 yaml。
      */
-    fun save(code: String, config: Map<String, Any>) {
+    fun save(code: String, config: Map<String, Any>): Boolean =
+        SystemMaintenance.writeConfig(code) { saveExclusive(code, config) } ?: false
+
+    /** Called only with the document or exclusive install lease held. */
+    internal fun saveExclusive(code: String, config: Map<String, Any>): Boolean {
         val dir = configFile(code).parentFile!!
         dir.mkdirs()
         configFile(code).writeText(yaml.dump(config))
+        return true
     }
 
     // ==================== 路径读写 ====================
@@ -85,7 +91,10 @@ object ConfigManager {
      *
      * @return true 表示成功设置，false 表示 code 不存在或写入失败
      */
-    fun set(code: String, keyPath: String, value: Any): Boolean {
+    fun set(code: String, keyPath: String, value: Any): Boolean =
+        SystemMaintenance.writeConfig(code) { setExclusive(code, keyPath, value) } ?: false
+
+    private fun setExclusive(code: String, keyPath: String, value: Any): Boolean {
         val file = configFile(code)
         if (!file.exists()) return false
 

@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Tokyo Night floating GTK3 dock; Super+D toggles one owned process."""
+"""Android GTK dock with per-workspace visibility and live preferences."""
 
+from collections import namedtuple
 import fcntl
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
+import socket
+import stat
 import subprocess
 import sys
+import tempfile
+import time
 
+CONFIG = Path.home() / ".config/omarchy"
 PIDFILE = "/tmp/omarchy-dock.pid"
 PINNED_APPS = (
     ("Apps Grid", "󰀻", ("/usr/local/bin/omarchy-menu-ui", "apps")),
@@ -22,7 +30,7 @@ PINNED_APPS = (
 
 def load_theme():
     bg, fg, accent = "#1a1b26", "#c0caf5", "#7aa2f7"
-    p = "/root/.config/omarchy/current/theme/colors.toml"
+    p = CONFIG / "current/theme/colors.toml"
     if os.path.exists(p):
         try:
             txt = Path(p).read_text(encoding="utf-8", errors="ignore")
@@ -66,34 +74,240 @@ def session_env():
     }
 
 
-def sway_windows(env):
-    """Return real app windows, including Xwayland and floating containers."""
+DEFAULTS = {"position": "bottom", "background": "auto", "visibility": "first-app"}
+CHOICES = {"position": ("bottom", "top", "left", "right"),
+           "background": ("auto", "none", "glassy"),
+           "visibility": ("always", "first-app", "hidden", "off")}
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate Dock preference")
+    return obj
+
+
+def settings():
+    """Read Omarchy's shell.json without owning it. Android overrides only chosen keys."""
+    result = DEFAULTS.copy()
+    for filename in ("shell.json", "desktop-dock.json"):
+        try:
+            raw = json.loads((CONFIG / filename).read_text(encoding="utf-8"),
+                             object_pairs_hook=unique_fields)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        if filename == "shell.json":
+            raw = raw.get("dock")
+            if not isinstance(raw, dict):
+                continue
+            if raw.get("autohide") is True:
+                result["visibility"] = "hidden"
+            if isinstance(raw.get("backdrop"), bool):
+                result["background"] = "glassy" if raw["backdrop"] else "none"
+        for key, values in CHOICES.items():
+            if raw.get(key) in values:
+                result[key] = raw[key]
+    return result
+
+
+def save_setting(key, value):
+    """Caller serializes updates under the controller lock."""
+    if key not in CHOICES or value not in CHOICES[key]:
+        raise ValueError("Unknown Dock preference")
+    path = CONFIG / "desktop-dock.json"
+    if path.is_symlink() or CONFIG.is_symlink() or CONFIG.parent.is_symlink():
+        raise ValueError("Linked Dock preferences left unchanged")
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    old = None
+    current = {}
+    if path.exists():
+        if not path.is_file() or path.stat().st_nlink != 1:
+            raise ValueError("Custom Dock preferences left unchanged")
+        old = path.read_bytes()
+        current = json.loads(old.decode("utf-8"), object_pairs_hook=unique_fields)
+        if not isinstance(current, dict) or any(
+                k in current and current[k] not in options for k, options in CHOICES.items()):
+            raise ValueError("Custom Dock preferences left unchanged")
+    current[key] = value
+    with tempfile.TemporaryDirectory(dir=CONFIG) as stage:
+        target = Path(stage) / "dock"
+        with target.open("x", encoding="utf-8") as stream:
+            json.dump(current, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        target.chmod(stat.S_IMODE(path.stat().st_mode) if old is not None else 0o600)
+        if path.is_symlink() or (path.read_bytes() if path.exists() else None) != old:
+            raise ValueError("Concurrent Dock edit left unchanged")
+        target.replace(path)
+
+
+@lru_cache(maxsize=1)
+def theme_engine():
+    return runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-theme-engine.py")))
+
+
+def appearance():
+    engine = theme_engine()
+    font = engine.get("desktop_font", lambda: "")()
+    if not isinstance(font, str) or not re.fullmatch(r"[\w][\w .+-]{0,95}", font):
+        font = "JetBrainsMono Nerd Font"
+    language = engine.get("desktop_language", lambda: "zh-CN")()
+    icons = engine.get("desktop_icons", lambda: "")()
+    return load_theme(), font, language, icons
+
+
+def launch_command(command):
+    kind = {("alacritty",): "terminal", ("/usr/local/bin/omarchy-browser",): "browser"}.get(tuple(command))
+    if kind:
+        actions = Path(__file__).resolve().with_name("omarchy-menu-actions.py")
+        if actions.is_file():
+            executable = runpy.run_path(str(actions))["default_command"](kind)
+            if executable:
+                return (executable,)
+    return command
+
+
+Scene = namedtuple("Scene", "workspace occupied fullscreen windows")
+
+
+def parse_tree(tree):
+    """Separate cross-workspace running apps from the active workspace's occupancy."""
+    windows, occupied, fullscreen = [], set(), set()
+    focused = None
+    stack = [(tree, None)]
+    while stack:
+        node, workspace = stack.pop()
+        kind = node.get("type")
+        if kind == "workspace":
+            workspace = node.get("id", node.get("name"))
+        if node.get("focused"):
+            focused = workspace
+        # Sway sets fullscreen_mode on the workspace itself, even when empty.
+        # Only a fullscreen view or split should suppress the dock.
+        if kind in ("con", "floating_con") and node.get("fullscreen_mode"):
+            fullscreen.add(workspace)
+        for children in ("floating_nodes", "nodes"):
+            stack.extend((child, workspace) for child in reversed(node.get(children, [])))
+        app_id = node.get("app_id") or (node.get("window_properties") or {}).get("class")
+        if kind not in ("con", "floating_con") or not isinstance(node.get("id"), int):
+            continue
+        if app_id == "omarchy-dock" or not (app_id or node.get("pid") or node.get("window")):
+            continue
+        occupied.add(workspace)
+        windows.append({"id": node["id"], "name": node.get("name") or app_id or "…",
+                        "app_id": app_id or "", "focused": bool(node.get("focused"))})
+    return Scene(focused, focused in occupied, focused in fullscreen, windows)
+
+
+def sway_scene(env):
     try:
-        raw = subprocess.check_output(
-            ["swaymsg", "-t", "get_tree"], env=env, text=True,
-            stderr=subprocess.DEVNULL, timeout=1,
-        )
-        tree = json.loads(raw)
-        windows = []
-        stack = [tree]
-        while stack:
-            node = stack.pop()
-            stack.extend(reversed(node.get("floating_nodes", [])))
-            stack.extend(reversed(node.get("nodes", [])))
-            app_id = node.get("app_id") or node.get("window_properties", {}).get("class")
-            if node.get("type") == "con" and app_id and isinstance(node.get("id"), int) and app_id != "omarchy-dock":
-                windows.append({
-                    "id": node["id"], "name": node.get("name") or app_id,
-                    "app_id": app_id, "focused": bool(node.get("focused")),
-                })
-        return windows
+        raw = subprocess.check_output(["swaymsg", "-t", "get_tree"], env=env, text=True,
+                                      stderr=subprocess.DEVNULL, timeout=1)
+        return parse_tree(json.loads(raw))
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
-        return []
+        return None
 
 
-def run_dock():
-    # Keep process control importable and testable without a graphical session.
-    # Gtk's PyGObject override initializes GDK during import.
+def sway_windows(env):
+    scene = sway_scene(env)
+    return scene.windows if scene else []
+
+
+def autohide(visibility, scene):
+    return (visibility == "hidden" or scene.fullscreen or
+            (visibility == "first-app" and scene.occupied))
+
+
+def glassy(background, scene):
+    return background == "glassy" or (background == "auto" and scene.occupied)
+
+
+class Visibility:
+    """A manual override lasts until the workspace or its occupancy changes."""
+    def __init__(self, manual=False):
+        self.override = True if manual else None
+        self.context = None
+        self.hover = False
+        self.deadline = 0
+
+    def update(self, mode, scene):
+        context = mode, scene.workspace, scene.occupied, scene.fullscreen
+        if self.context and context != self.context:
+            self.override = None
+            self.hover = False
+            self.deadline = 0
+        self.context = context
+        self.automatic = mode != "off" and not autohide(mode, scene)
+
+    def visible(self):
+        if self.context[0] == "off":
+            return False
+        if self.override is not None:
+            return self.override
+        return self.automatic or self.hover or time.monotonic() < self.deadline
+
+    def toggle(self):
+        self.override = not self.visible()
+        self.hover = False
+        self.deadline = 0
+
+    def reveal(self):
+        self.override = None
+        self.deadline = time.monotonic() + 4
+
+    def dismiss(self):
+        self.override = None if not self.automatic else False
+        self.hover = False
+        self.deadline = 0
+
+
+def dock_css(colors, font, with_shelf):
+    bg, fg, accent = colors
+    shelf = f"alpha({bg}, 0.85)" if with_shelf else "transparent"
+    border = f"alpha({fg}, 0.24)" if with_shelf else "transparent"
+    return f"""
+    window, scrolledwindow, viewport {{
+        background-color: transparent; border: none; box-shadow: none;
+    }}
+    .dock-box {{
+        background-color: {shelf}; border: 1px solid {border};
+        border-radius: 17px; padding: 5px;
+    }}
+    .dock-edge {{ background-color: alpha({fg}, 0.35); border-radius: 3px; }}
+    button {{
+        background-image: none; background-color: alpha({bg}, 0.85);
+        color: {fg}; border: 1px solid alpha({fg}, 0.20);
+        border-radius: 12px; box-shadow: none;
+        font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+        font-size: 20px; padding: 2px; min-width: 38px; min-height: 38px;
+    }}
+    button.dock-win {{
+        font-family: "{font}", "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
+        font-size: 12px; padding: 2px 8px;
+    }}
+    button.active, button:hover, button:focus {{
+        background-color: mix({bg}, {accent}, 0.25);
+        color: {fg}; border-color: {accent};
+    }}
+    button.active {{ box-shadow: inset 0 -3px {accent}; }}
+    separator {{ background-color: alpha({fg}, 0.45); min-width: 1px; min-height: 1px; margin: 5px; }}
+    tooltip label {{ font-family: "{font}", "Noto Sans CJK SC", sans-serif; }}
+    """
+
+
+def run_dock(automatic=False):
+    # Bind before loading GTK. Clients never need to signal a saved PID to
+    # change settings, and toggles arriving during startup stay in order.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as inbox:
+        inbox.bind(PIDFILE + ".events")
+        inbox.setblocking(False)
+        return show_dock(inbox, automatic)
+
+
+def show_dock(inbox, automatic):
     env = session_env()
     os.environ.update(env)
     import gi
@@ -103,88 +317,18 @@ def run_dock():
     from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 
     GLib.set_prgname("omarchy-dock")
-    window = Gtk.Window(title="Omarchy Dock")
-    window.set_decorated(False)
-    window.set_resizable(False)
-    GtkLayerShell.init_for_window(window)
-    GtkLayerShell.set_namespace(window, "omarchy-dock")
-    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
-    GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.ON_DEMAND)
-    GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.BOTTOM, True)
-    GtkLayerShell.set_margin(window, GtkLayerShell.Edge.BOTTOM, 14)
-    # No exclusive zone: this is an overlay pill, without shrinking tiled apps.
-    GtkLayerShell.set_exclusive_zone(window, 0)
-
-    settings = Gtk.Settings.get_default()
-    if settings:
-        settings.set_property("gtk-application-prefer-dark-theme", True)
-
-    bg, fg, accent = load_theme()
+    state = Visibility(manual=not automatic)
+    prefs = settings()
+    scene = sway_scene(env) or Scene(None, False, False, [])
+    state.update(prefs["visibility"], scene)
     css = Gtk.CssProvider()
-    css.load_from_data(f"""
-        window {{
-            background-color: {bg};
-            color: {fg};
-            border: 2px solid {accent};
-            border-radius: 16px;
-        }}
-        scrolledwindow, viewport {{
-            background-color: {bg};
-            border: none;
-        }}
-        .dock-box {{
-            background-color: {bg};
-            padding: 8px 12px;
-        }}
-        button.dock-pin {{
-            background-image: none;
-            background-color: alpha({fg}, 0.08);
-            color: {fg};
-            border: 1px solid alpha({fg}, 0.14);
-            border-radius: 11px;
-            box-shadow: none;
-            font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
-            font-size: 18px;
-            padding: 4px;
-            min-width: 38px;
-            min-height: 36px;
-        }}
-        button.dock-pin:hover, button.dock-pin:focus {{
-            background-color: alpha({accent}, 0.24);
-            color: {accent};
-            border-color: {accent};
-        }}
-        button.dock-win {{
-            background-image: none;
-            background-color: alpha({fg}, 0.07);
-            color: {fg};
-            border: 1px solid alpha({fg}, 0.14);
-            border-radius: 10px;
-            box-shadow: none;
-            font-family: "JetBrainsMono Nerd Font", "Noto Sans CJK SC", sans-serif;
-            font-size: 12px;
-            padding: 4px 10px;
-            min-height: 36px;
-        }}
-        button.dock-win:hover, button.dock-win:focus {{
-            background-color: alpha({accent}, 0.20);
-            border-color: {accent};
-        }}
-        button.dock-win.active {{
-            background-color: alpha({accent}, 0.22);
-            border: 1px solid {accent};
-            color: {fg};
-            font-weight: bold;
-        }}
-        separator {{
-            background-color: alpha({accent}, 0.45);
-            min-width: 1px;
-            margin: 6px 8px;
-        }}
-    """.encode("utf-8"))
-    Gtk.StyleContext.add_provider_for_screen(window.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    row.get_style_context().add_class("dock-box")
+    screen = Gdk.Screen.get_default()
+    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    gtk = Gtk.Settings.get_default()
+    initial_icons = gtk.get_property("gtk-icon-theme-name") if gtk else ""
+    panel = edge = None
+    previous = None
+    shutting_down = False
 
     def close(*_):
         if Gtk.main_level():
@@ -193,108 +337,303 @@ def run_dock():
 
     def launch(command):
         try:
-            subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+            localized = theme_engine().get("desktop_env", dict)(env)
+            subprocess.Popen(launch_command(command), env=localized, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
-            close()
+            if not state.automatic or state.override is True:
+                state.dismiss()
+                draw()
         except OSError as error:
             print(f"omarchy-dock: {error}", file=sys.stderr)
 
-    for label, glyph, command in PINNED_APPS:
-        button = Gtk.Button(label=glyph)
-        button.get_style_context().add_class("dock-pin")
-        button.set_tooltip_text(label)
-        button.get_accessible().set_name(label)
-        button.connect("clicked", lambda _, args=command: launch(args))
-        row.pack_start(button, False, False, 0)
+    def surface(position, sensor=False):
+        window = Gtk.Window(title="Omarchy Dock")
+        window.set_decorated(False)
+        window.set_resizable(False)
+        visual = screen.get_rgba_visual()
+        if visual:
+            window.set_visual(visual)
+        GtkLayerShell.init_for_window(window)
+        GtkLayerShell.set_namespace(window, "omarchy-dock-edge" if sensor else "omarchy-dock")
+        GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
+        GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE if sensor
+                                        else GtkLayerShell.KeyboardMode.ON_DEMAND)
+        anchor = getattr(GtkLayerShell.Edge, position.upper())
+        GtkLayerShell.set_anchor(window, anchor, True)
+        GtkLayerShell.set_margin(window, anchor, 0 if sensor else 6)
+        GtkLayerShell.set_exclusive_zone(window, 0)
+        return window
 
-    separator = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-    row.pack_start(separator, False, False, 0)
-    active = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    row.pack_start(active, False, False, 0)
-    scroller = Gtk.ScrolledWindow()
-    scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-    scroller.set_propagate_natural_width(True)
-    scroller.set_propagate_natural_height(True)
-    display = Gdk.Display.get_default()
-    monitor = display.get_primary_monitor() or display.get_monitor(0)
-    max_width = max(240, monitor.get_geometry().width - 48) if monitor else 800
-    scroller.set_max_content_width(max_width)
-    scroller.add(row)
-    window.add(scroller)
-    previous = None
-
-    def refresh():
-        nonlocal previous
-        windows = sway_windows(env)
-        if windows == previous:
-            return True
-        previous = windows
-        for child in active.get_children():
-            child.destroy()
-        for app in windows:
-            title = app["name"].strip()
-            if len(title) > 16:
-                title = title[:15] + "…"
-            glyph = app_glyph(app["app_id"], app["name"])
-            button = Gtk.Button(label=f"{glyph}  {title}")
-            button.get_style_context().add_class("dock-win")
-            button.set_tooltip_text(app["name"])
-            if app["focused"]:
-                button.get_style_context().add_class("active")
-            button.connect("clicked", lambda _, cid=app["id"]: launch(["swaymsg", f"[con_id={cid}] focus"]))
-            active.pack_start(button, False, False, 0)
-        active.show_all()
-        separator.set_visible(bool(windows))
+    def reveal(*_):
+        state.reveal()
+        draw()
         return True
 
-    window.connect("destroy", close)
-    window.connect("key-press-event", lambda _, event: close() if event.keyval == Gdk.KEY_Escape else False)
+    def pointer(_, event):
+        if event.detail != Gdk.NotifyType.INFERIOR:
+            state.hover = event.type == Gdk.EventType.ENTER_NOTIFY
+            if not state.hover:
+                state.deadline = time.monotonic() + 0.45
+        return False
+
+    def escape(_, event):
+        if event.keyval != Gdk.KEY_Escape:
+            return False
+        state.dismiss()
+        draw()
+        return True
+
+    def build(position, language, length):
+        vertical = position in ("left", "right")
+        axis = Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL
+        sensor = surface(position, True)
+        strip = Gtk.EventBox()
+        strip.get_style_context().add_class("dock-edge")
+        strip.set_size_request(*((6, 116) if vertical else (116, 6)))
+        strip.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK |
+                         Gdk.EventMask.TOUCH_MASK)
+        for event in ("enter-notify-event", "button-press-event", "touch-event"):
+            strip.connect(event, reveal)
+        sensor.add(strip)
+        window = surface(position)
+        window.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        window.connect("enter-notify-event", pointer)
+        window.connect("leave-notify-event", pointer)
+        window.connect("key-press-event", escape)
+        row = Gtk.Box(orientation=axis, spacing=5)
+        row.get_style_context().add_class("dock-box")
+
+        icons = Gtk.IconTheme.get_default()
+
+        def button(glyph, title, command, icon, focused=False, brief=""):
+            available = icons and re.fullmatch(r"[\w.-]+", icon) and icons.has_icon(icon)
+            label = brief if available else (f"{glyph}  {brief}" if brief else glyph)
+            item = Gtk.Button(label=label)
+            if available:
+                image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+                image.set_pixel_size(28)
+                item.set_image(image)
+                item.set_always_show_image(True)
+            if brief:
+                item.get_style_context().add_class("dock-win")
+            if focused:
+                item.get_style_context().add_class("active")
+            item.set_tooltip_text(title)
+            item.get_accessible().set_name(title)
+            item.connect("clicked", lambda _: launch(command))
+            row.pack_start(item, False, False, 0)
+
+        names = ("应用网格", "终端", "浏览器", "文件", "主菜单")
+        icon_names = ("view-app-grid-symbolic", "utilities-terminal", "web-browser",
+                      "system-file-manager", "preferences-system")
+        for index, (name, glyph, command) in enumerate(PINNED_APPS):
+            button(glyph, names[index] if language == "zh-CN" else name, command, icon_names[index])
+        if scene.windows:
+            separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL if vertical else Gtk.Orientation.VERTICAL)
+            row.pack_start(separator, False, False, 0)
+        with_text = not vertical and length >= 580
+        for app in scene.windows:
+            glyph = app_glyph(app["app_id"], app["name"])
+            title = app["name"].strip()
+            brief = title[:12] + "…" if len(title) > 13 else title
+            button(glyph, title, ["swaymsg", f"[con_id={app['id']}] focus"],
+                   app["app_id"].removesuffix(".desktop"), app["focused"], brief if with_text else "")
+        scroll = Gtk.ScrolledWindow()
+        auto, never = Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER
+        scroll.set_policy(never if vertical else auto, auto if vertical else never)
+        scroll.set_propagate_natural_width(True)
+        scroll.set_propagate_natural_height(True)
+        if vertical:
+            scroll.set_max_content_height(length)
+        else:
+            scroll.set_max_content_width(length)
+        scroll.add(row)
+        window.add(scroll)
+        return window, sensor
+
+    def draw():
+        nonlocal previous, panel, edge
+        if shutting_down:
+            return
+        if prefs["visibility"] == "off":
+            close()
+            return
+        position = prefs["position"]
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        length = 480
+        if monitor:
+            rect = monitor.get_geometry()
+            length = max(96, (rect.height if position in ("left", "right") else rect.width) - 72)
+        colors, font, language, icons = appearance()
+        with_shelf = glassy(prefs["background"], scene)
+        signature = (position, language, length, scene.windows, colors, font, icons, with_shelf)
+        if signature != previous:
+            previous = signature
+            if gtk and (icons or initial_icons):
+                gtk.set_property("gtk-icon-theme-name", icons or initial_icons)
+            css.load_from_data(dock_css(colors, font, with_shelf).encode("utf-8"))
+            if panel:
+                panel.destroy()
+                edge.destroy()
+            panel, edge = build(position, language, length)
+        if state.visible():
+            edge.hide()
+            panel.show_all()
+        else:
+            panel.hide()
+            edge.show_all()
+
+    def refresh(*_):
+        nonlocal prefs, scene
+        prefs = settings()
+        scene = sway_scene(env) or scene
+        state.update(prefs["visibility"], scene)
+        draw()
+        return True
+
+    def commands(*_):
+        nonlocal prefs
+        while True:
+            try:
+                action = inbox.recv(32)
+            except BlockingIOError:
+                break
+            if action == b"toggle":
+                state.toggle()
+            elif action == b"refresh":
+                prefs = settings()
+                state.update(prefs["visibility"], scene)
+        draw()
+        return True
+
+    def expire():
+        if state.deadline and not state.hover and time.monotonic() >= state.deadline:
+            state.deadline = 0
+            draw()
+        return True
+
+    GLib.io_add_watch(inbox.fileno(), GLib.IO_IN, commands)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, close)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, close)
+    GLib.timeout_add(200, expire)
     GLib.timeout_add_seconds(2, refresh)
-    window.show_all()
-    refresh()
-    Gtk.main()
-    window.destroy()
+    if prefs["visibility"] == "off":
+        return
+    draw()
+    try:
+        Gtk.main()
+    finally:
+        shutting_down = True
+        if panel:
+            panel.destroy()
+            edge.destroy()
 
 
-def toggle(pidfile=PIDFILE):
-    """Stable locks serialize PID publication and lifetime ownership separately."""
-    path = Path(pidfile)
-    # Never unlink lock files: contenders may already hold an open descriptor.
-    with Path(str(path) + ".lock").open("a+") as owner:
-        with Path(str(path) + ".control.lock").open("a+") as control:
-            fcntl.flock(control.fileno(), fcntl.LOCK_EX)
+def send_command(path, command):
+    """A datagram is one whole action, even when several shortcuts arrive together."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+        client.settimeout(0.5)
+        for attempt in range(11):
             try:
-                fcntl.flock(owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # Android PRoot translates the Unix path at connect(), but
+                # sendto() with a pathname can return ENOENT for the same socket.
+                client.connect(str(path) + ".events")
+                data = command.encode("ascii")
+                return client.send(data) == len(data)
+            except (FileNotFoundError, ConnectionRefusedError):
+                # First boot can still be between publishing the PID and bind().
+                if attempt < 10:
+                    time.sleep(0.02)
+    return False
+
+
+def activate(action, pidfile=None, change=None):
+    path = Path(pidfile or PIDFILE)
+    control_path = Path(str(path) + ".control.lock")
+    events = Path(str(path) + ".events")
+    # Lifetime and controller locks are separate. Never unlink a lock inode
+    # under waiters. Clients serialize read/merge/write and enqueue in order.
+    with Path(str(path) + ".lock").open("a+") as owner:
+        with control_path.open("a+") as control:
+            fcntl.flock(control, fcntl.LOCK_EX)
+            if change:
+                save_setting(*change)
+            try:
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                # A live owner publishes its PID before releasing the control lock.
-                try:
-                    pid = int(path.read_text().strip())
-                    if pid > 1:
-                        os.kill(pid, signal.SIGTERM)
-                        return 0
-                except (OSError, ValueError):
-                    pass
+                if send_command(path, "toggle" if action == "toggle" else "refresh"):
+                    return 0
+                # A transient toggle owner can predate the live event queue.
+                # Never send a signal based on a stale PID file alone.
+                if action == "toggle":
+                    owner.seek(0)
+                    try:
+                        pid = int(path.read_text())
+                        if pid > 1 and owner.read() == f"toggle {pid}":
+                            os.kill(pid, signal.SIGTERM)
+                            return 0
+                    except (OSError, ValueError):
+                        pass
                 return 1
+            if action == "refresh" or settings()["visibility"] == "off":
+                return 0
+            if events.is_socket():
+                events.unlink()
+            elif os.path.lexists(events):
+                raise ValueError("Dock queue path is occupied")
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError("Dock PID path is occupied")
             path.write_text(str(os.getpid()))
+            owner.seek(0)
+            owner.truncate()
+            owner.write(f"{action} {os.getpid()}")
+            owner.flush()
         try:
-            run_dock()
+            if action == "toggle":
+                run_dock()
+            else:
+                run_dock(automatic=True)
         finally:
-            # Hold control until cleanup AND lifetime unlock finish. A new start
-            # cannot publish a replacement PID that this exit would then remove.
-            with Path(str(path) + ".control.lock").open("a+") as control:
-                fcntl.flock(control.fileno(), fcntl.LOCK_EX)
+            with control_path.open("a+") as control:
+                fcntl.flock(control, fcntl.LOCK_EX)
                 try:
                     if path.exists() and path.read_text().strip() == str(os.getpid()):
                         path.unlink()
+                    if events.is_socket():
+                        events.unlink()
                 finally:
-                    fcntl.flock(owner.fileno(), fcntl.LOCK_UN)
+                    fcntl.flock(owner, fcntl.LOCK_UN)
     return 0
 
 
+def toggle(pidfile=None):
+    return activate("toggle", pidfile)
+
+
+def main(args):
+    if not args or args == ["toggle"]:
+        return toggle()
+    if args in (["start"], ["refresh"]):
+        return activate(args[0])
+    if args == ["settings"]:
+        print(json.dumps(settings(), sort_keys=True))
+        return 0
+    key = args[0]
+    if key in CHOICES:
+        if len(args) == 1:
+            print(settings()[key])
+            return 0
+        if len(args) == 2 and args[1] in CHOICES[key]:
+            return activate("start", change=(key, args[1]))
+    raise ValueError("Usage: omarchy-dock [toggle|start|refresh|settings|position [top|bottom|left|right]"
+                     "|visibility [always|first-app|hidden|off]|background [auto|glassy|none]]")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1] != "toggle"):
-        raise SystemExit("Usage: omarchy-dock [toggle]")
-    raise SystemExit(toggle())
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"omarchy-dock: {error}", file=sys.stderr)
+        raise SystemExit(1)

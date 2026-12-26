@@ -242,12 +242,21 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
 
     fun updateContainerConfig(code: String, name: String, description: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val config = ConfigManager.load(code) ?: return@launch
-            val updated = config.toMutableMap().apply {
-                put("name", name)
-                put("description", description)
+            val saved = com.fct.tc4.SystemMaintenance.writeConfig(code) {
+                val config = ConfigManager.load(code) ?: return@writeConfig false
+                val updated = config.toMutableMap().apply {
+                    put("name", name)
+                    put("description", description)
+                }
+                ConfigManager.saveExclusive(code, updated)
             }
-            ConfigManager.save(code, updated)
+            if (saved != true) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), R.string.maintenance_busy,
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
             _containers.value = _containers.value.map {
                 if (it.code == code && it is ContainerItem.Loaded) {
                     it.copy(name = name, description = description)
@@ -267,8 +276,10 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch(Dispatchers.IO) {
             _deleteState.value = DeleteState.InProgress
             try {
-                val dir = File(getApplication<Application>().dataDir, code)
-                if (dir.exists()) dir.deleteRecursively()
+                com.fct.tc4.SystemMaintenance.editingGuest(code) {
+                    val dir = File(getApplication<Application>().dataDir, code)
+                    if (dir.exists()) dir.deleteRecursively()
+                }
                 if (code == Global.autoLaunch) {
                     Global.autoLaunch = ""
                 }
@@ -509,7 +520,10 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
     }
 
     /** 执行实际的容器安装操作（解压 rootfs、修复权限、保存配置），调用方负责状态管理 */
-    private suspend fun performInstall(code: String, rawConfig: Map<String, Any>) {
+    private suspend fun performInstall(code: String, rawConfig: Map<String, Any>) =
+        com.fct.tc4.SystemMaintenance.editingGuest(code) { installExclusive(code, rawConfig) }
+
+    private suspend fun installExclusive(code: String, rawConfig: Map<String, Any>) {
         val app = getApplication<Application>()
         val cacheFile = File(app.filesDir, "rootfs.tar.zst")
 
@@ -572,7 +586,7 @@ class ContainerManageViewModel(application: Application) : AndroidViewModel(appl
         Global.installedContainers += code
         val mergedConfig = rawConfig.toMutableMap()
         mergedConfig["code"] = code
-        ConfigManager.save(code, mergedConfig)
+        ConfigManager.saveExclusive(code, mergedConfig)
 
         loadContainers()
     }

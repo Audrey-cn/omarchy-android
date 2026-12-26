@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Small synchronous GTK editor for one local UTF-8 file, including Git editor calls."""
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+import tempfile
+
+MAX_BYTES = 4 * 1024 * 1024
+
+
+def snapshot(path):
+    if any(folder.is_symlink() for folder in path.parents):
+        raise ValueError("Linked directory")
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+        raise ValueError("Not a regular unlinked file")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        info = os.fstat(source.fileno())
+        if not os.path.samestat(info, before):
+            raise ValueError("File changed")
+        data = source.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES or b"\0" in data:
+        raise ValueError("Binary or over 4 MiB")
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_mode, data.decode("utf-8"))
+
+
+def save_text(path, original, text):
+    data = text.encode("utf-8")
+    if len(data) > MAX_BYTES or b"\0" in data:
+        raise ValueError("Binary or over 4 MiB")
+    if snapshot(path) != original:
+        raise ValueError("File changed on disk")
+    if original:
+        if original[-1] == text:
+            return
+        if not original[3] & 0o222:
+            raise ValueError("Read-only file")
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        staged = Path(folder) / "edited"
+        with staged.open("xb") as output:
+            output.write(data)
+            output.flush()
+            os.fchmod(output.fileno(), original[3] & 0o777 if original else 0o600)
+            os.fsync(output.fileno())
+        if snapshot(path) != original:
+            raise ValueError("File changed on disk")
+        if original is None:
+            runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-noble.py")))["publish_new"](staged, path)
+        else:
+            staged.replace(path)
+
+
+def edit(path=None):
+    engine = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-theme-engine.py")))
+    english = engine["desktop_language"]() == "en"
+
+    def tr(zh, en):
+        return en if english else zh
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, Gdk
+
+    title = tr("纯文本（内置 GTK）", "Plain text (built-in GTK)")
+    cancel = tr("取消", "Cancel")
+    dialog = Gtk.Dialog(title=title)
+    dialog.set_default_size(760, 490)
+    dialog.add_buttons(cancel, Gtk.ResponseType.CANCEL, tr("另存为新文件", "Save as new file"),
+                       Gtk.ResponseType.APPLY, tr("保存并关闭", "Save and close"), Gtk.ResponseType.OK)
+    box = dialog.get_content_area()
+    label = Gtk.Label(xalign=0, margin=8, wrap=True)
+    box.pack_start(label, False, False, 0)
+    view = Gtk.TextView(monospace=True, left_margin=10, right_margin=10, top_margin=8)
+    view.set_wrap_mode(Gtk.WrapMode.CHAR)
+    scroll = Gtk.ScrolledWindow()
+    scroll.add(view)
+    box.pack_start(scroll, True, True, 0)
+    buf = view.get_buffer()
+    try:
+        original = snapshot(path) if path else None
+    except (OSError, ValueError) as exc:
+        error = Gtk.MessageDialog(transient_for=dialog, buttons=Gtk.ButtonsType.CLOSE,
+                                  text=tr("无法打开文件，原件已保留", "Cannot open file. Original left unchanged."))
+        error.format_secondary_text(str(exc))
+        error.run()
+        error.destroy()
+        dialog.destroy()
+        return 1
+    label.set_text(str(path) if path else tr("新建 UTF-8 文本", "New UTF-8 file"))
+    buf.set_text(original[-1] if original else "")
+    buf.set_modified(False)
+    buf.place_cursor(buf.get_start_iter())
+
+    def key(_widget, event):
+        if event.keyval == Gdk.KEY_s and event.state & Gdk.ModifierType.CONTROL_MASK:
+            dialog.response(Gtk.ResponseType.OK)
+            return True
+        return False
+
+    dialog.connect("key-press-event", key)
+    dialog.show_all()
+    view.grab_focus()
+    while True:
+        response = dialog.run()
+        if response not in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY):
+            if buf.get_modified():
+                confirm = Gtk.MessageDialog(transient_for=dialog, modal=True,
+                                            text=tr("放弃未保存的修改？", "Discard unsaved changes?"))
+                confirm.add_buttons(tr("继续编辑", "Keep editing"), Gtk.ResponseType.CANCEL,
+                                    tr("放弃", "Discard"), Gtk.ResponseType.OK)
+                discard = confirm.run() == Gtk.ResponseType.OK
+                confirm.destroy()
+                if not discard:
+                    continue
+            dialog.destroy()
+            return 1
+        target, expected = path, original
+        if not target or response == Gtk.ResponseType.APPLY:
+            chooser = Gtk.FileChooserDialog(title=tr("仅创建新文件", "Create a new file only"),
+                                            transient_for=dialog, action=Gtk.FileChooserAction.SAVE)
+            chooser.add_buttons(cancel, Gtk.ResponseType.CANCEL, tr("新建", "Create"), Gtk.ResponseType.OK)
+            selected = chooser.get_filename() if chooser.run() == Gtk.ResponseType.OK else None
+            chooser.destroy()
+            if not selected:
+                continue
+            target, expected = Path(selected), None
+        try:
+            save_text(target, expected, buf.get_text(*buf.get_bounds(), True))
+        except (OSError, ValueError) as exc:
+            label.set_text(tr("保存失败，可另存为新文件", "Save failed. Try a new filename.") + " · " + str(exc))
+            continue
+        dialog.destroy()
+        # Saving a copy does not commit changes to the caller's original file.
+        return int(path is not None and target != path)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if len(args) > 1:
+        raise SystemExit("Usage: omarchy-plain [FILE]")
+    raise SystemExit(edit(Path(args[0]).absolute() if args else None))

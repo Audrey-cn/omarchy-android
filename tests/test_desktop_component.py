@@ -303,6 +303,143 @@ class DesktopComponent(unittest.TestCase):
         self.assertTrue(old.is_symlink())
         self.assertEqual(self.config.read_bytes(), b"personal fixture")
 
+    def test_single_file_bootstrap_uses_only_official_routes(self):
+        # The published bootstrap is copied to /tmp without its sibling library.
+        entry = self.root / "omarchy-component-update"
+        shutil.copyfile(REPO / "core/bin" / entry.name, entry)
+        standalone = load("standalone_bootstrap", entry)
+        asset = standalone.API + "/assets/71"
+        with patch.object(standalone, "release_assets", return_value={"a.deb": asset}), \
+                patch.object(standalone, "fetch", return_value=b"deb") as fetch:
+            standalone.download_asset("1.0.36", "a.deb", 3, expected_sha=standalone.digest(b"deb"))
+            self.assertEqual(fetch.call_args.args[0], asset)
+        self.assertTrue(standalone.allowed_origin(asset, asset, True))
+        self.assertFalse(standalone.allowed_origin(asset, "https://other.example/a.deb", True))
+        self.assertFalse(standalone.allowed_origin(asset, "http://github.com/a.deb", True))
+        # An unrelated or obsolete copy in the download directory is not part of the release.
+        (self.root / "omarchy-download.py").write_text("raise RuntimeError('stale helper')")
+        load("standalone_bootstrap_with_old_neighbor", entry)
+
+    def test_upgrade_rejects_changed_receipt_and_untracked_files_before_unpack(self):
+        self.install()
+        candidate = self.build("1.0.36")
+        receipt = updater.PRIVATE / "manifest.json"
+        original = receipt.read_bytes()
+        receipt.write_bytes(original + b"\n")
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.install(*candidate)
+        self.assertEqual(receipt.read_bytes(), original + b"\n")
+        receipt.write_bytes(original)
+        extra = updater.PRIVATE / "defaults/sway/my-local-settings"
+        extra.write_bytes(b"preserve")
+        with self.assertRaisesRegex(ValueError, "my-local-settings"):
+            self.install(*candidate)
+        self.assertEqual(extra.read_bytes(), b"preserve")
+        self.assertEqual(updater.status()["installed_version"], "1.0.0")
+        self.assertFalse((updater.STATE / "pending.json").exists())
+
+    def test_initial_regular_launcher_and_active_settings_round_trip(self):
+        # APK64+ images ship these two launchers as regular files. Simulate
+        # a new wrapper whose previous bytes are not in the legacy allowlist.
+        self.install()
+        launcher = updater.LAUNCH / "omarchy-chromium"
+        original = launcher.read_bytes() + b"\n# simulated older package\n"
+        read = Path.read_bytes
+
+        def old_source(path):
+            return original if path == REPO / "core/bin" / launcher.name else read(path)
+
+        with patch.object(Path, "read_bytes", old_source):
+            self.install(*self.build("1.0.35"))
+        launcher.unlink()
+        launcher.write_bytes(original)
+        active = self.root / "root/.config/sway/config"
+        active.parent.mkdir(parents=True)
+        active.write_bytes(b"user keybindings")
+        self.install(*self.build("1.0.36"))
+        self.assertTrue(launcher.is_symlink())
+        self.assertNotEqual(launcher.read_bytes(), original)
+        self.assertEqual(active.read_bytes(), b"user keybindings")
+        updater.recover()
+        self.assertEqual(updater.status()["installed_version"], "1.0.35")
+        self.assertFalse(launcher.is_symlink())
+        self.assertEqual(launcher.read_bytes(), original)
+        self.assertEqual(active.read_bytes(), b"user keybindings")
+
+    def test_upgrade_interruption_keeps_edited_launcher_until_moved_aside(self):
+        self.install()
+        self.fail_configure = True
+        with self.assertRaisesRegex(ValueError, "interruption"):
+            self.install(*self.build("1.0.36"))
+        launcher = updater.LAUNCH / "omarchy-menu-ui"
+        launcher.unlink()
+        launcher.write_bytes(b"user menu")
+        self.fail_configure = False
+        with self.assertRaisesRegex(ValueError, "Recovery launcher conflict"):
+            updater.recover()
+        launcher.rename(self.root / "saved-menu")
+        updater.recover()
+        self.assertEqual(updater.status()["installed_version"], "1.0.0")
+        self.assertEqual(launcher.resolve(), updater.PRIVATE / "bin" / launcher.name)
+        self.assertEqual((self.root / "saved-menu").read_bytes(), b"user menu")
+        self.assertEqual(self.config.read_bytes(), b"personal fixture")
+
+    def test_legacy_launcher_backup_verified_before_rollback(self):
+        launcher = updater.LAUNCH / "wtype"
+        launcher.write_bytes((REPO / "core/bin/wtype").read_bytes())
+        self.install()
+        receipt = json.loads((updater.STATE / "last.json").read_text())
+        backup = updater.STATE / receipt["backup"] / launcher.name
+        original = backup.read_bytes()
+        backup.write_bytes(b"broken backup")
+        with self.assertRaisesRegex(ValueError, "backup"):
+            updater.recover()
+        self.assertTrue(launcher.is_symlink())
+        self.assertEqual(updater.status()["installed_version"], "1.0.0")
+        self.assertFalse((updater.STATE / "pending.json").exists())
+        backup.write_bytes(original)
+        updater.recover()
+        self.assertEqual(launcher.read_bytes(), original)
+        self.assertFalse(launcher.is_symlink())
+
+    def test_launcher_created_during_unpack_survives_activation(self):
+        launcher = updater.LAUNCH / "wtype"
+
+        def write_during_dpkg(*args):
+            self.run_dpkg(*args)
+            launcher.write_bytes(b"personal launcher")
+
+        with patch.object(updater, "run", side_effect=write_during_dpkg), \
+                self.assertRaisesRegex(ValueError, "launcher conflict"):
+            self.install()
+        self.assertEqual(launcher.read_bytes(), b"personal launcher")
+        self.assertEqual(updater.status()["state"], "interrupted")
+        with self.assertRaisesRegex(ValueError, "launcher conflict"):
+            updater.recover()
+        launcher.rename(self.root / "preserved")
+        updater.recover()
+        self.assertEqual((self.root / "preserved").read_bytes(), b"personal launcher")
+
+    def test_launcher_replaced_during_rollback_survives_and_can_retry(self):
+        self.install()
+        launcher = updater.LAUNCH / "wtype"
+
+        def write_during_dpkg(*args):
+            self.run_dpkg(*args)
+            launcher.unlink()
+            launcher.write_bytes(b"personal launcher")
+
+        with patch.object(updater, "run", side_effect=write_during_dpkg), \
+                self.assertRaisesRegex(ValueError, "launcher conflict"):
+            updater.recover()
+        self.assertEqual(launcher.read_bytes(), b"personal launcher")
+        self.assertEqual(updater.status()["state"], "interrupted")
+        launcher.rename(self.root / "preserved")
+        updater.recover()
+        self.assertEqual((self.root / "preserved").read_bytes(), b"personal launcher")
+        self.assertEqual(updater.status()["state"], "legacy")
+        self.assertEqual(self.config.read_bytes(), b"personal fixture")
+
     def test_interrupted_first_install_restores_legacy_file(self):
         old = updater.LAUNCH / "omarchy-browser"
         old.write_bytes((REPO / "core/bin/omarchy-browser").read_bytes())

@@ -519,6 +519,7 @@
     <string name="omarchy_onboarding_microphone_granted">✓ Microphone allowed</string>
     <string name="omarchy_onboarding_microphone_grant">Allow microphone</string>
     <string name="omarchy_overlay_ime_hide">Hide system keyboard</string>
+    <string name="omarchy_display_retry">Display recovery failed. Linux is still running. Choose Enter GUI to retry.</string>
     <string name="omarchy_xserver_restart_failed">The previous display session could not be cleaned up. Exit the container and try again.</string>
     <string name="omarchy_container_start_failed">The desktop could not start. Exit the container and try again.</string>
     <string name="omarchy_startup_container">Starting Linux container…</string>
@@ -529,4 +530,11 @@
     <string name="omarchy_stop_desktop">Stop Desktop</string>
     <string name="omarchy_stop_desktop_menu">Stop Desktop</string>
     <string name="omarchy_stop_desktop_confirm">Close all Linux windows and stop background services?</string>
+    <string name="omarchy_menu_request">Omarchy desktop request</string>
+    <string name="omarchy_menu_wifi">Open Android Wi-Fi settings? Select the current network there to share its QR code, if available.</string>
+    <string name="omarchy_menu_bluetooth">Open Android Bluetooth settings?</string>
+    <string name="omarchy_menu_time">Open Android date and time settings?</string>
+    <string name="omarchy_menu_security">Open Android security settings? Biometrics are managed by Android.</string>
+    <string name="omarchy_menu_background">Send the desktop to the background? Android may pause background apps.</string>
+    <string name="omarchy_menu_unavailable">This device could not open that screen.</string>
 </resources>

@@ -25,6 +25,7 @@ import android.net.LocalSocketAddress
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import android.widget.Toast
 import com.termux.x11.CmdEntryPointService
 import com.offsec.nhterm.backend.TerminalSession
 import androidx.lifecycle.AndroidViewModel
@@ -97,6 +98,7 @@ class ContainerMainViewModel(
 
     /** 是否启动过 X server（避免未启动时就发送 ACTION_STOP 导致创建 :xserver 进程） */
     private var xserverStarted = false
+    private var guestRecoveryPending = false
     private var exited = false
     private var explicitExitCompleted = false
     private var ownedSession: TerminalSession? = null
@@ -262,7 +264,7 @@ class ContainerMainViewModel(
         }
         // Invalid/unavailable containers must not replace a live desktop's stop
         // handler. Claim only when this VM can take terminal ownership now.
-        if (!OmarchyDesktopShutdown.claimSession(this, ::stopDesktopGracefully)) {
+        if (!OmarchyDesktopShutdown.claimSession(this, code, ::stopDesktopGracefully)) {
             exited = true
             return false
         }
@@ -341,6 +343,11 @@ class ContainerMainViewModel(
         currentCoroutineContext().ensureActive()
         bootScript.writeText("exec $resolvedBootCmd")
         sendStartupCommand("source ${bootScript.absolutePath}")
+        if (code == "omarchy") {
+            // Existing desktops also run the updater through PATH. Keep the
+            // hand-off out of user files and out of the offline upgrade PRoot.
+            sendStartupCommand(com.fct.tc4.SystemUpdateRequest.install(getApplication()))
+        }
 
         for (cmd in merged.postStartContainerCommands) {
             sendStartupCommand(cmd)
@@ -433,8 +440,44 @@ class ContainerMainViewModel(
             xserverLaunch = XServerLaunch(xserverArgs, guestCommand)
             val app = getApplication<Application>()
             val socket = File(app.filesDir, "tmp/.X11-unix/X${extractDisplay(xserverArgs)}")
-            if (xserverStarted && isXSocketReady(socket)) return@withLock !exited
-            val restarting = xserverStarted
+            val restarting = xserverStarted || guestRecoveryPending
+            val recovering = restarting && code == "omarchy"
+
+            fun failed(): Boolean {
+                if (exited) return false
+                if (recovering) {
+                    // Recovery can refuse to replace a compositor with live user windows.
+                    // Leave the terminal, clients and foreground service under their owner.
+                    guestRecoveryPending = true
+                    Toast.makeText(app, R.string.omarchy_display_retry, Toast.LENGTH_LONG).show()
+                } else {
+                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
+                }
+                return false
+            }
+
+            suspend fun startDisplay(): Boolean {
+                if (exited) return false
+                if (recovering) guestRecoveryPending = true
+                val ready = try {
+                    startGuestDisplay(guestCommand, restarting)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (!recovering) throw error
+                    Log.e(TAG, "Guest display recovery failed", error)
+                    false
+                }
+                if (!ready || (recovering && !isXSocketReady(socket))) return failed()
+                guestRecoveryPending = false
+                return !exited
+            }
+
+            if (xserverStarted && isXSocketReady(socket)) {
+                // A live Android listener does not imply that the guest recovered.
+                // Retry only the guest helper, without cycling X11 or replaying boot.
+                return@withLock !exited && (!guestRecoveryPending || startDisplay())
+            }
             xserverStarted = false
             // ACTION_STOP kills the process, while BIND_AUTO_CREATE may create
             // a fresh idle service immediately. Wait for the OLD PIDs only.
@@ -446,8 +489,7 @@ class ContainerMainViewModel(
                     })
                 } catch (error: RuntimeException) {
                     Log.e(TAG, "Previous X server could not be stopped", error)
-                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                    return@withLock false
+                    return@withLock failed()
                 }
                 val stopped = withTimeoutOrNull(2_000L) {
                     while (xserverProcesses().any { it.pid in previousPids }) delay(50)
@@ -455,16 +497,14 @@ class ContainerMainViewModel(
                 } ?: false
                 if (!stopped) {
                     Log.e(TAG, "Previous X server did not stop; refusing duplicate native startup")
-                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                    return@withLock false
+                    return@withLock failed()
                 }
             }
             currentCoroutineContext().ensureActive()
             if (exited) return@withLock false
             if (socket.exists() && !socket.delete()) {
                 Log.e(TAG, "Cannot remove stale X server socket: $socket")
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
+                return@withLock failed()
             }
             val envKeys = arrayOf(
                 "TMPDIR", "XKB_CONFIG_ROOT",
@@ -485,26 +525,18 @@ class ContainerMainViewModel(
                 })
             } catch (error: RuntimeException) {
                 Log.e(TAG, "X server service could not be started", error)
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
+                return@withLock failed()
             }
             xserverStarted = true
             val ready = withTimeoutOrNull(15_000L) {
                 while (!exited && !isXSocketReady(socket)) delay(100)
                 !exited
             } ?: false
-            if (!ready && !exited) {
-                Log.e(TAG, "X server socket did not become ready: $socket")
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
+            if (!ready) {
+                if (!exited) Log.e(TAG, "X server socket did not become ready: $socket")
+                return@withLock failed()
             }
-            if (!ready) return@withLock false
-            // Starting only the Android listener cannot revive an X11-backed
-            // compositor that exited when the old listener died.
-            if (!startGuestDisplay(guestCommand, restarting)) {
-                if (!exited) stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
-            }
-            !exited
+            startDisplay()
         }
     }
 
@@ -528,17 +560,46 @@ class ContainerMainViewModel(
         }
     }
 
+    private suspend fun displayHelper(app: Application, acceptance: Boolean): String? {
+        val mode = if (acceptance) "acceptance" else "production"
+        // The installed YAML and rollback payload stay intact. /tmp is app-private.
+        return try {
+            withContext(Dispatchers.IO) {
+                val file = File.createTempFile("omarchy-display-", ".py", File(app.filesDir, "tmp"))
+                app.assets.open("omarchy-display.py").use { input ->
+                    file.outputStream().use { input.copyTo(it) }
+                }
+                "python3 -B /tmp/${file.name} $mode"
+            }
+        } catch (error: java.io.IOException) {
+            Log.e(TAG, "Cannot prepare desktop startup helper", error)
+            null
+        }
+    }
+
     private suspend fun startGuestDisplay(command: String, restarting: Boolean): Boolean {
+        val app = getApplication<Application>()
+        val acceptance = app.packageName.endsWith(".acceptance")
         if (!restarting || code != "omarchy") {
-            sendStartupCommand(command)
+            if (code != "omarchy") {
+                sendStartupCommand(command)
+                return true
+            }
+            val helper = displayHelper(app, acceptance) ?: return false
+            val theme = "/usr/local/bin/omarchy-theme-engine.py"
+            val bridge = "python3 /usr/local/bin/omarchy-deck-bridge.py"
+            val startup = command.replace("$theme restore", "$helper theme")
+                .replace("$theme set tokyo-night", "$helper initial")
+            if (acceptance && bridge !in startup) return false
+            sendStartupCommand(if (acceptance) startup.replace(bridge, "$helper bridge") else startup)
             return true
         }
-        val app = getApplication<Application>()
+        val helper = displayHelper(app, acceptance) ?: return false
         val completion = File(app.filesDir, "tmp/.omarchy-x11-recovery-${java.util.UUID.randomUUID()}")
         // /tmp is the guest bind of filesDir/tmp. Never replay a legacy startup
         // block on recovery: it can duplicate audio, D-Bus and deck daemons.
         sendStartupCommand("( if [ -x /usr/local/bin/omarchy-recover-x11 ]; then " +
-            "/usr/local/bin/omarchy-recover-x11 >/tmp/x11-recovery.log 2>&1; result=\$?; " +
+            "$helper recover >/tmp/x11-recovery.log 2>&1; result=\$?; " +
             "else result=127; fi; printf '%s\\n' \"\$result\" > /tmp/${completion.name}; ) &")
         return try {
             val status = withTimeoutOrNull(30_000L) {
@@ -994,7 +1055,9 @@ class ContainerMainViewModel(
 
 
     fun saveConfig() {
-        ConfigManager.save(code, config)
+        if (!ConfigManager.save(code, config)) {
+            _errorMessage.value = getApplication<Application>().getString(R.string.maintenance_busy)
+        }
     }
 
     class Factory(private val application: Application, private val code: String) : ViewModelProvider.Factory {

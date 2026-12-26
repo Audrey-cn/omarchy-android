@@ -3,6 +3,10 @@ name: Build Omarchy Initial Desktop Image
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        type: boolean
+        description: Create a prerelease on main after validation
+        default: false
       component_run_id:
         description: Optional same-source verified component workflow run ID
         required: false
@@ -14,6 +18,8 @@ permissions:
 
 jobs:
   build-rootfs:
+    env:
+      RUNTIME_VERSION: 1.0.0
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +51,7 @@ jobs:
           assert run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
           assert run["status"] == "completed" and run["conclusion"] == "success"
           assert re.fullmatch("[0-9a-f]{40}", run["head_sha"])
+          assert run["head_sha"] == os.environ["GITHUB_SHA"], "component checkout mismatch"
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write("sha=" + run["head_sha"] + "\n")
           PY
@@ -60,9 +67,9 @@ jobs:
         if: inputs.component_run_id == ''
         run: |
           out="$RUNNER_TEMP/components"
-          python3 scripts/build-desktop-component.py --version 1.0.0 --output "$out" --changes "Initial desktop update channel"
-          python3 scripts/runtime-component.py browser "$RUNNER_TEMP/browser-bundle/managed-core/files" "$out" 1.0.0
-          sudo bash scripts/build-graphics-runtime.sh "$out" 1.0.0
+          python3 scripts/build-desktop-component.py --output "$out"
+          python3 scripts/runtime-component.py browser "$RUNNER_TEMP/browser-bundle/managed-core/files" "$out" "$RUNTIME_VERSION"
+          sudo bash scripts/build-graphics-runtime.sh "$out" "$RUNTIME_VERSION"
 
       - name: Reuse the same verified component artifacts
         if: inputs.component_run_id != ''
@@ -76,7 +83,9 @@ jobs:
       - name: Verify component source and actual package contents
         env:
           COMPONENT_SOURCE_SHA: ${{ steps.component-source.outputs.sha }}
-        run: python3 scripts/verify-component-release.py "$RUNNER_TEMP/components" --source-sha "$COMPONENT_SOURCE_SHA" --version 1.0.0
+        run: |
+          python3 scripts/verify-component-release.py "$RUNNER_TEMP/components" --source-sha "$COMPONENT_SOURCE_SHA" \
+            --version "$(jq -er .version scripts/desktop-release.json)" --runtime-version "$RUNTIME_VERSION"
 
       - name: Build clean Ubuntu 24.04 ARM64 Omarchy rootfs
         env:
@@ -91,15 +100,17 @@ jobs:
           sudo install -m644 LICENSE LICENSES.md apps/android/COPYING "$ROOTFS/usr/share/doc/omarchy-image/"
           sudo cp -r "$RUNNER_TEMP/components" "$ROOTFS/tmp/omarchy-packages"
           sudo install -m644 runtime/install-network-tools.sh "$ROOTFS/tmp/install-network-tools.sh"
+          sudo install -m644 scripts/noble-image-packages.sh "$ROOTFS/tmp/noble-image-packages.sh"
 
           sudo cp -L --remove-destination /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
           sudo mount --bind /dev "$ROOTFS/dev"
+          sudo mount -t devpts -o newinstance,ptmxmode=0666,mode=0620,gid=5 devpts "$ROOTFS/dev/pts"
           sudo mount --bind /proc "$ROOTFS/proc"
           sudo mount --bind /sys "$ROOTFS/sys"
 
           sudo chroot "$ROOTFS" /bin/bash -e <<'CHROOT'
           set -o pipefail
-          export DEBIAN_FRONTEND=noninteractive
+          export DEBIAN_FRONTEND=noninteractive OMARCHY_IMAGE_BUILD=noble
           DOC=/usr/share/doc/omarchy-image
           SOURCES="$DOC/upstream-components.tsv"
           printf 'component\tversion\tupstream source\n' > "$SOURCES"
@@ -109,7 +120,7 @@ jobs:
           deb http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse
           deb http://ports.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse
           SRC
-          apt-get update -qq
+          bash /tmp/noble-image-packages.sh upgrade
           apt-get install -y --no-install-recommends \
             ca-certificates sudo locales tzdata dbus dbus-x11 x11-xserver-utils fontconfig gnupg \
             libnss3 libnspr4 \
@@ -166,24 +177,15 @@ jobs:
           mkdir "$DOC/JetBrainsMonoNerdFont"
           find /tmp/nerd-font -type f \( -iname '*license*' -o -iname 'OFL*' \) -exec cp -t "$DOC/JetBrainsMonoNerdFont" {} +
 
-          # Install lazygit and the license shipped with the upstream binary.
-          curl -fsSL --retry 3 https://api.github.com/repos/jesseduffield/lazygit/releases/tags/v0.67.0 -o /tmp/lazygit-release.json
-          LG_TAG=$(jq -er .tag_name /tmp/lazygit-release.json)
-          LG_URL=$(jq -er '[.assets[] | select(.name | ascii_downcase | endswith("_linux_arm64.tar.gz")) | .browser_download_url] | select(length == 1) | .[0]' /tmp/lazygit-release.json)
-          record_source lazygit "$LG_TAG" "$LG_URL"
-          mkdir /tmp/lazygit "$DOC/lazygit"
-          curl -fsSL --retry 3 "$LG_URL" -o /tmp/lazygit.tar.gz
-          echo "9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db  /tmp/lazygit.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/lazygit.tar.gz -C /tmp/lazygit
-          install -m755 /tmp/lazygit/lazygit /usr/local/bin/lazygit
-          install -m644 /tmp/lazygit/LICENSE "$DOC/lazygit/"
+          # Pinned ARM64 release, also used when refreshing existing installation media.
+          bash /tmp/noble-image-packages.sh lazygit
 
           # Install official Omarchy assets; this checkout's core was staged before chroot
           mkdir -p /root/.local/share/applications /root/.local/share/icons/hicolor/256x256/apps /usr/share/pixmaps /root/.config/sway /root/.config/fcitx5 /root/.config/omarchy /root/.config/alacritty
           git init /root/.local/share/omarchy
-          git -C /root/.local/share/omarchy fetch --depth 1 https://github.com/basecamp/omarchy.git 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c
+          git -C /root/.local/share/omarchy fetch --depth 1 https://github.com/omacom/omarchy.git 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c
           git -C /root/.local/share/omarchy checkout --detach FETCH_HEAD
-          record_source omarchy "$(git -C /root/.local/share/omarchy rev-parse HEAD)" https://github.com/basecamp/omarchy
+          record_source omarchy "$(git -C /root/.local/share/omarchy rev-parse HEAD)" https://github.com/omacom/omarchy
           find /root/.local/share/omarchy -maxdepth 3 -name "*.ttf" -exec cp -f {} /usr/share/fonts/truetype/omarchy/ \;
           fc-cache -f
 
@@ -223,7 +225,7 @@ jobs:
           DESK
 
           /usr/local/bin/omarchy-fix-desktops || true
-          dpkg-query -W -f='${binary:Package}\t${Version}\n' > "$DOC/packages.tsv"
+          bash /tmp/noble-image-packages.sh inventory
           apt-get clean
           rm -rf /var/lib/apt/lists/* /tmp/*
           CHROOT
@@ -231,7 +233,7 @@ jobs:
           sudo chroot "$ROOTFS" /usr/local/bin/omarchy-playwright128 check
           sudo chroot "$ROOTFS" /usr/local/bin/omarchy-audio-bridge.py --check
           sudo chroot "$ROOTFS" /usr/bin/env HOME=/tmp /opt/omarchy-chromium128/browsers/chromium-1129/chrome-linux/chrome --version
-          sudo umount "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys"
+          sudo umount "$ROOTFS/dev/pts" "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys"
           # Chroot keeps absolute symlinks inside the guest during final cleanup.
           sudo chroot "$ROOTFS" /bin/bash -e <<'CLEAN'
           # Each installation generates its own SSH host keys when needed.
@@ -249,8 +251,9 @@ jobs:
           CLEAN
           sudo cp apps/android/container/omarchy.tiny.yaml "$ROOTFS/.tiny.yaml"
 
-          sudo python3 scripts/prepare-initial-image.py --rootfs "$ROOTFS" --source-sha "$GITHUB_SHA" \
-            --component-source-sha "$COMPONENT_SOURCE_SHA" \
+          sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" \
+            python3 scripts/prepare-initial-image.py --rootfs "$ROOTFS" --source-sha "$GITHUB_SHA" \
+            --desktop-catalog "$RUNNER_TEMP/components/desktop-component.json" --component-source-sha "$COMPONENT_SOURCE_SHA" \
             --output-dir "$RUNNER_TEMP/initial-image"
 
       - name: Upload verified initial installation media
@@ -263,7 +266,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.repository == 'Audrey-cn/omarchy-android' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: inputs.publish && github.repository == 'Audrey-cn/omarchy-android' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     needs: build-rootfs
     runs-on: ubuntu-latest
     permissions:
@@ -285,4 +288,4 @@ jobs:
             --prerelease --latest=false --title "Omarchy Ubuntu 24.04 · ${GITHUB_SHA:0:12}" \
             --notes "Initial installation media for the ARM64 Android app (version code 64 or newer). Source commit: $GITHUB_SHA." \
             rootfs.tar.zst image.json catalog.json SHA256SUMS source.json browser-sources.json \
-            packages.tsv upstream-components.tsv LICENSES.md
+            packages.tsv package-sources.tsv apt-indexes.tsv apt-remaining.txt upstream-components.tsv LICENSES.md

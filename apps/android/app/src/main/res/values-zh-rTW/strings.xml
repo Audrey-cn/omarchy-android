@@ -508,6 +508,7 @@
     <string name="omarchy_onboarding_microphone_granted">✓ 已允許麥克風</string>
     <string name="omarchy_onboarding_microphone_grant">允許麥克風</string>
     <string name="omarchy_overlay_ime_hide">隱藏系統鍵盤</string>
+    <string name="omarchy_display_retry">桌面顯示尚未恢復，Linux 工作階段仍在執行。點選「進入圖形介面」重試。</string>
     <string name="omarchy_xserver_restart_failed">無法清理上一次顯示工作階段。請退出容器後重試。</string>
     <string name="omarchy_container_start_failed">桌面無法啟動。請退出容器後重試。</string>
     <string name="omarchy_startup_container">正在啟動 Linux 容器…</string>
@@ -518,4 +519,11 @@
     <string name="omarchy_stop_desktop">停止桌面</string>
     <string name="omarchy_stop_desktop_menu">關閉桌面</string>
     <string name="omarchy_stop_desktop_confirm">關閉所有 Linux 視窗並停止背景服務？</string>
+    <string name="omarchy_menu_request">Omarchy 桌面請求</string>
+    <string name="omarchy_menu_wifi">要開啟 Android 的 Wi-Fi 設定嗎？若系統支援，可在該處選取目前的網路並分享 QR 碼。</string>
+    <string name="omarchy_menu_bluetooth">要開啟 Android 的藍牙設定嗎？</string>
+    <string name="omarchy_menu_time">要開啟 Android 的日期和時間設定嗎？</string>
+    <string name="omarchy_menu_security">要開啟 Android 的安全設定嗎？生物辨識由手機系統管理。</string>
+    <string name="omarchy_menu_background">要將桌面切換至背景嗎？Android 可能暫停背景程式。</string>
+    <string name="omarchy_menu_unavailable">此裝置無法開啟該設定畫面。</string>
 </resources>

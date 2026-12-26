@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maintenance_title">系統備份與回復</string>
+    <string name="maintenance_overlay_summary">備份 Ubuntu、升級套件或回復系統。</string>
+    <string name="maintenance_latest">上次完整備份</string>
+    <string name="maintenance_none">尚無備份</string>
+    <string name="maintenance_actions">備份與升級 Ubuntu</string>
+    <string name="maintenance_backup">手動備份</string>
+    <string name="maintenance_upgrade">備份並升級系統</string>
+    <string name="maintenance_restore">回復系統</string>
+    <string name="maintenance_restore_now">一鍵回復升級前的系統</string>
+    <string name="maintenance_scope">完整備份包含 Ubuntu、已安裝的軟體及 Linux 系統內的檔案。</string>
+    <string name="maintenance_replacement">升級前會自動完整備份。新備份會覆蓋上一份。清除應用程式資料或解除安裝也會刪除備份。</string>
+    <string name="maintenance_undo_hint">回復時會將目前的系統保留為備份，再次回復即可復原。</string>
+    <string name="maintenance_failed">升級未完成。請先回復上次備份，再重試升級。</string>
+    <string name="maintenance_error_title">操作未完成，請查看錯誤訊息。</string>
+    <string name="maintenance_done">操作已完成。</string>
+    <string name="maintenance_busy">系統正在執行操作，請稍候。</string>
+    <string name="maintenance_running">請先儲存工作。繼續操作會關閉 Linux 桌面及執行中的應用程式。</string>
+    <string name="maintenance_changed">系統狀態已變更，請核對最新備份後重試。</string>
+    <string name="maintenance_confirm_backup">要在本機完整備份 Linux 系統嗎？新備份將覆蓋上一份備份。</string>
+    <string name="maintenance_confirm_upgrade">要完整備份並升級 Ubuntu 24.04 套件嗎？新備份將覆蓋上一份備份。升級期間請保持網路連線。</string>
+    <string name="maintenance_confirm_restore">要回復到 %1$s 的 Linux 系統與檔案嗎？目前的系統將保留為備份，可再次回復以復原本次操作。</string>
+    <string name="maintenance_undo_restore">復原還原操作</string>
+    <string name="maintenance_incomplete_hint">這裡保留了上次升級未完成的副本。手動備份可以取代它。</string>
+    <string name="maintenance_confirm_undo">要回到 %1$s 升級未完成的狀態嗎？目前系統會保留為備份，需要再次還原才能啟動桌面。</string>
+</resources>

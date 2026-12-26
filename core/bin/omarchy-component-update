@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -32,13 +33,26 @@ LAUNCH = Path("/usr/local/bin")
 STATE = Path("/var/lib/omarchy-android/desktop-updater")
 VER = r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}"
 LIMIT = 16 * 1024 * 1024
-_downloads = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-download.py")))
-ensure_dns = _downloads["ensure_dns"]
-apply_local_proxy = _downloads["apply_local_proxy"]
-DownloadProgress = _downloads["DownloadProgress"]
-mirror_prefixes = _downloads["mirror_prefixes"]
-expand_routes = _downloads["expand_routes"]
-allowed_origin = _downloads["allowed_origin"]
+# A release bootstrap is one verified file, often run from /tmp. Do not
+# execute another script from that download directory. Installed and source
+# trees have the shared helper for mirrors, proxy discovery and progress.
+_helper = Path(__file__).resolve().with_name("omarchy-download.py")
+_downloads = {}
+if _helper.is_file() and (
+    _helper.parent in (PRIVATE / "bin", LAUNCH)
+    or _helper.parent.parts[-2:] == ("core", "bin")
+):
+    _downloads = runpy.run_path(str(_helper))
+
+
+def allowed_origin(url, final_url, binary=False):
+    if _downloads:
+        return _downloads["allowed_origin"](url, final_url, binary)
+    final = urllib.parse.urlsplit(final_url)
+    return final.scheme == "https" and final.hostname in (
+        "api.github.com", "github.com", "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    )
 
 
 def digest(data):
@@ -79,7 +93,9 @@ def fetch(url, cap, *, binary=False, progress_size=None):
     with urllib.request.urlopen(req, timeout=30 if binary else 15) as conn:
         if not allowed_origin(url, conn.geturl(), binary):
             raise ValueError("Unexpected release download origin")
-        progress = DownloadProgress(progress_size) if progress_size is not None else None
+        progress = None
+        if _downloads and progress_size is not None:
+            progress = _downloads["DownloadProgress"](progress_size)
         chunks, size = [], 0
         try:
             if progress is None or not progress.enabled or cap <= 65536:
@@ -130,8 +146,10 @@ def download_asset(version, name, cap, *, expected_sha=None):
     options = {"progress_size": cap} if name.endswith(".deb") else {}
     # Catalogs/API metadata must come from GitHub. Only verified binary packages
     # use the optional routes; each mirror is checked before official fallback.
-    prefixes = mirror_prefixes() if name.endswith(".deb") and expected_sha else ()
-    for route in expand_routes((web,), prefixes)[:-1]:
+    mirrors = ()
+    if _downloads and name.endswith(".deb") and expected_sha:
+        mirrors = _downloads["expand_routes"]((web,), _downloads["mirror_prefixes"]())[:-1]
+    for route in mirrors:
         try:
             data = fetch(route, cap, binary=True, **options)
             if len(data) != cap or digest(data) != expected_sha:
@@ -473,6 +491,8 @@ def inspect_package(path, cat):
 
 
 def owned_files():
+    if any(parent.is_symlink() for parent in (PRIVATE, *PRIVATE.parents)):
+        raise ValueError("Unmanaged component path: " + str(PRIVATE))
     if not PRIVATE.exists():
         return {}
     manifest = PRIVATE / "manifest.json"
@@ -482,6 +502,13 @@ def owned_files():
     content = json.loads(raw)
     files = content["files"].copy()
     files["manifest.json"] = digest(raw)
+    # Reject extra files before installing. Otherwise an upgrade can succeed
+    # even though the strict recovery check would refuse to roll it back.
+    for target in PRIVATE.rglob("*"):
+        if target.is_symlink() or (
+            not target.is_dir() and str(target.relative_to(PRIVATE)) not in files
+        ):
+            raise ValueError("Unmanaged component path: " + str(target))
     for name, sha in files.items():
         target = PRIVATE / name
         if (
@@ -502,7 +529,7 @@ def validate_destinations(manifest, previous):
             raise ValueError("Unmanaged component path: " + str(target))
 
 
-def launcher_plan(manifest, legacy, backup):
+def launcher_plan(manifest, legacy, backup, previous):
     entries = {}
     for name, sha in manifest["files"].items():
         if not name.startswith("bin/"):
@@ -517,7 +544,7 @@ def launcher_plan(manifest, legacy, backup):
         elif (
             not target.is_symlink()
             and target.is_file()
-            and digest(target.read_bytes()) in [*legacy.get(cmd, []), sha]
+            and digest(target.read_bytes()) in [*legacy.get(cmd, []), sha, previous.get(name)]
         ):
             shutil.copy2(target, backup / cmd)
             entries[cmd] = "legacy"
@@ -528,6 +555,19 @@ def launcher_plan(manifest, legacy, backup):
                 + "; move your local copy aside and retry"
             )
     return entries
+
+
+def check_launcher(cmd, kind, backup, action):
+    """Recheck after dpkg, which may take long enough for local edits."""
+    path = LAUNCH / cmd
+    if path.is_symlink() and os.readlink(path) == str(PRIVATE / "bin" / cmd):
+        return "linked"
+    if (kind == "absent" or action == "Recovery") and not os.path.lexists(path):
+        return "absent"
+    if kind == "legacy" and not path.is_symlink() and path.is_file():
+        if local_file(path, LIMIT) == local_file(backup / cmd, LIMIT):
+            return "legacy"
+    raise ValueError(action + " launcher conflict: " + str(path))
 
 
 def activate(cmd, target):
@@ -582,17 +622,15 @@ def install(cat, directory=None):
             raise ValueError("Desktop download size or SHA-256 mismatch")
         package = STATE / (cat["sha256"] + ".deb")
         atomic(package, data)
-        manifest, legacy, _ = inspect_package(package, cat)
+        manifest, legacy, manifest_sha = inspect_package(package, cat)
         previous_files = owned_files()
         validate_destinations(manifest, previous_files)
         if current:
             cached = STATE / (current["sha256"] + ".deb")
             if not cached.exists() or digest(cached.read_bytes()) != current["sha256"]:
                 raise ValueError("Missing verified previous component package")
-            previous_manifest, _, _ = inspect_package(cached, current)
-            if previous_manifest["files"] != {
-                k: v for k, v in previous_files.items() if k != "manifest.json"
-            }:
+            previous_manifest, _, previous_sha = inspect_package(cached, current)
+            if previous_files != {**previous_manifest["files"], "manifest.json": previous_sha}:
                 raise ValueError(
                     "Installed manifest differs from the previous verified package"
                 )
@@ -622,7 +660,7 @@ def install(cat, directory=None):
                 return
         backup = Path(tempfile.mkdtemp(prefix="launchers-", dir=STATE))
         try:
-            entries = launcher_plan(manifest, legacy, backup)
+            entries = launcher_plan(manifest, legacy, backup, previous_files)
         except Exception:
             shutil.rmtree(backup)
             raise
@@ -634,8 +672,11 @@ def install(cat, directory=None):
         run("dpkg", "--install", package)
         if package_state() != ("ii ", cat["version"]):
             raise ValueError("Package did not reach installed state")
-        for cmd in entries:
-            activate(cmd, PRIVATE / "bin" / cmd)
+        if owned_files() != {**manifest["files"], "manifest.json": manifest_sha}:
+            raise ValueError("Installed files differ from verified package")
+        for cmd, kind in entries.items():
+            if check_launcher(cmd, kind, backup, "Install") != "linked":
+                activate(cmd, PRIVATE / "bin" / cmd)
         save(STATE / "current.json", cat)
         save(STATE / "last.json", transaction)
         (STATE / "pending.json").unlink()
@@ -643,19 +684,48 @@ def install(cat, directory=None):
 
 def verify_recovery_tree(transaction):
     accepted = {}
-    for release in (transaction["previous"], transaction["candidate"]):
-        if not release:
+    previous = {}
+    for role in ("previous", "candidate"):
+        release = transaction[role]
+        if role == "previous" and not release:
             continue
         cached = STATE / (release["sha256"] + ".deb")
         if digest(local_file(cached, LIMIT)) != release["sha256"]:
             raise ValueError("Recovery package cache hash mismatch")
-        manifest, _, manifest_sha = inspect_package(cached, release)
-        for name, sha in {**manifest["files"], "manifest.json": manifest_sha}.items():
+        manifest, legacy, manifest_sha = inspect_package(cached, release)
+        payload = {**manifest["files"], "manifest.json": manifest_sha}
+        if role == "previous":
+            previous = payload
+        for name, sha in payload.items():
             accepted.setdefault(name, set()).add(sha)
+    # Older receipts contain launcher kinds but no backup digests. Derive
+    # allowed bytes from the same verified packages as the install plan.
+    backup = STATE / transaction["backup"]
+    commands = {Path(name).name for name in manifest["files"] if name.startswith("bin/")}
+    if (
+        commands != set(transaction["entries"])
+        or backup.parent != STATE
+        or not backup.name.startswith("launchers-")
+        or backup.is_symlink()
+    ):
+        raise ValueError("Invalid recovery launcher receipt")
+    for cmd, kind in transaction["entries"].items():
+        if kind not in ("legacy", "linked", "absent"):
+            raise ValueError("Unknown recovery launcher kind: " + cmd)
+        if kind == "legacy":
+            saved = backup / cmd
+            known = accepted["bin/" + cmd].union(legacy.get(cmd, ()))
+            if (
+                saved.is_symlink()
+                or not saved.is_file()
+                or digest(local_file(saved, LIMIT)) not in known
+            ):
+                raise ValueError("Recovery launcher backup conflict: " + str(saved))
     if any(parent.is_symlink() for parent in (PRIVATE, *PRIVATE.parents)):
         raise ValueError("Recovery component directory is a symlink: " + str(PRIVATE))
     for target in PRIVATE.rglob("*"):
-        if not target.is_symlink() and target.is_dir():
+        if (not target.is_symlink() and target.is_dir()
+                and str(target.relative_to(PRIVATE)) not in accepted):
             continue
         hashes = accepted.get(str(target.relative_to(PRIVATE)), set())
         if (
@@ -665,6 +735,7 @@ def verify_recovery_tree(transaction):
             or digest(local_file(target, LIMIT)) not in hashes
         ):
             raise ValueError("Recovery component file conflict: " + str(target))
+    return previous, payload
 
 
 def recover():
@@ -678,23 +749,11 @@ def recover():
         tx = json.loads(source.read_text())
         prev = tx["previous"]
         backup = STATE / tx["backup"]
+        previous_files, candidate_files = verify_recovery_tree(tx)
         for cmd, kind in tx["entries"].items():
-            path = LAUNCH / cmd
-            if path.is_symlink() and os.readlink(path) == str(PRIVATE / "bin" / cmd):
-                continue
-            if not os.path.lexists(path) and kind == "absent":
-                continue
-            if (
-                kind == "legacy"
-                and not path.is_symlink()
-                and path.is_file()
-                and path.read_bytes() == (backup / cmd).read_bytes()
-            ):
-                continue
-            raise ValueError("Recovery launcher conflict: " + str(path))
-        verify_recovery_tree(tx)
-        if not pending.exists():
-            owned_files()
+            check_launcher(cmd, kind, backup, "Recovery")
+        if not pending.exists() and owned_files() != candidate_files:
+            raise ValueError("Installed files differ from recovery candidate")
         save(pending, tx)
         if prev:
             cached = STATE / (prev["sha256"] + ".deb")
@@ -703,11 +762,17 @@ def recover():
             run("dpkg", "--install", cached)
             if package_state() != ("ii ", prev["version"]):
                 raise ValueError("Previous package did not reach installed state")
+            if owned_files() != previous_files:
+                raise ValueError("Restored files differ from verified package")
         elif package_state()[0]:
             run("dpkg", "--remove", PKG)
         for cmd, kind in tx["entries"].items():
+            if check_launcher(cmd, kind, backup, "Recovery") == kind:
+                continue
             path = LAUNCH / cmd
-            if kind == "legacy":
+            if kind == "linked":
+                activate(cmd, PRIVATE / "bin" / cmd)
+            elif kind == "legacy":
                 with tempfile.TemporaryDirectory(dir=LAUNCH) as temp:
                     restored = Path(temp) / cmd
                     shutil.copy2(backup / cmd, restored)
@@ -738,9 +803,9 @@ def main():
             opt.add_argument("--candidate-dir", type=Path)
             opt.add_argument("--catalog-sha256")
     args = parser.parse_args()
-    if args.action in ("check", "install") and not getattr(args, "candidate_dir", None):
-        ensure_dns()
-        apply_local_proxy()
+    if _downloads and args.action in ("check", "install") and not getattr(args, "candidate_dir", None):
+        _downloads["ensure_dns"]()
+        _downloads["apply_local_proxy"]()
     for field, env in [
         ("apk_version_code", "OMARCHY_APK_VERSION_CODE"),
         ("runtime_api", "OMARCHY_RUNTIME_API"),

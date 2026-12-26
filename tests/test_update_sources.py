@@ -25,6 +25,80 @@ component = runpy.run_path(str(BIN / "omarchy-component-update"))
 runtime_update = runpy.run_path(str(BIN / "omarchy-runtime-update"))
 
 
+class AndroidMaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir="/tmp", prefix="system-")
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.request = self.directory / "request"
+        identity = patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app",
+                              OMARCHY_ANDROID_UPDATES=temp.name)
+        identity.start()
+        self.addCleanup(identity.stop)
+
+    def dispatch(self, *args, choice=""):
+        def forbidden(*args, **kwargs):
+            self.fail("Android maintenance touched live APT, desktop state or networking")
+
+        main = updates["main"]
+        output = io.StringIO()
+        with (
+            patch.dict(main.__globals__, cached=dict, ensure_dns=forbidden, apply_local_proxy=forbidden,
+                       refresh=forbidden, apt=forbidden, apply_desktop=forbidden, save=forbidden),
+            patch("sys.argv", ["omarchy-updates", *args]),
+            patch("builtins.input", return_value=choice),
+            patch("subprocess.run", forbidden),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(output),
+        ):
+            result = main()
+        return result, output.getvalue()
+
+    def test_cli_menu_and_combined_apply_request_confirmation_before_any_changes(self):
+        for args in (["apply", "apt"], ["apply", "all"], ["apply"], ["menu"]):
+            with self.subTest(args=args):
+                result, text = self.dispatch(*args, choice="2")
+                self.assertEqual(result, os.EX_TEMPFAIL)
+                self.assertIn("系统备份与回滚", text)
+                self.assertIn("完整备份", text)
+                self.assertNotIn("升级完成", text)
+                self.assertEqual(self.request.read_bytes(), b"")
+                self.request.unlink()
+        result, text = self.dispatch("menu", choice="5")
+        self.assertNotEqual(result, 0)
+        self.assertNotIn("autoremove", text)
+        self.assertFalse(self.request.exists())
+
+    def test_older_apk_and_invalid_session_never_fall_back_to_live_apt(self):
+        for directory in ("", str(self.directory / ".."), "/var/tmp/system-123"):
+            with patch.dict(os.environ, OMARCHY_ANDROID_UPDATES=directory):
+                result, text = self.dispatch("apply", "apt")
+                self.assertEqual(result, 1)
+                self.assertIn("更新 Android 应用", text)
+        other = self.directory / "other"
+        other.write_text("keep")
+        self.request.symlink_to(other)
+        self.assertEqual(self.dispatch("apply", "apt")[0], 1)
+        self.assertEqual(other.read_text(), "keep")
+        self.request.unlink()
+        self.request.write_text("previous")
+        self.assertTrue(updates["request_android_maintenance"]())
+        self.assertEqual(self.request.read_text(), "previous")
+
+    def test_non_app_runtimes_ignore_even_a_valid_android_session_path(self):
+        apply = updates["apply_target"]
+        for kind in ("proot", "chroot", ""):
+            upgrade = Mock()
+            with (self.subTest(kind=kind), patch.dict(os.environ, OMARCHY_RUNTIME_KIND=kind),
+                  patch.dict(apply.__globals__, prepare_network=Mock(), apt_upgrade=upgrade,
+                             refresh=lambda: {"apt": {"state": "current"}}, signal_waybar=Mock()),
+                  contextlib.redirect_stdout(io.StringIO())):
+                self.assertFalse(updates["request_android_maintenance"]())
+                self.assertEqual(apply("apt"), 0)
+                upgrade.assert_called_once_with()
+                self.assertFalse(self.request.exists())
+
+
 class ApplyDesktopTests(unittest.TestCase):
     def apply(self, initial, refreshed=None, fail_install=False):
         apply = updates["apply_desktop"]
@@ -51,6 +125,8 @@ class ApplyDesktopTests(unittest.TestCase):
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(output),
         ):
+            for name in ("omarchy-theme-engine.py", "omarchy-deck-bridge.py"):
+                (Path(temp) / name).touch()
             if fail_install:
                 install.side_effect = [None, subprocess.CalledProcessError(12, "fixture")]
             status = apply()
@@ -72,7 +148,8 @@ class ApplyDesktopTests(unittest.TestCase):
         self.assertIn("已是最新", text)
 
     def test_successful_install_requires_fresh_component_receipts(self):
-        self.assertEqual(self.apply({"desktop": "available", "graphics": "available"})[0], 0)
+        rc, _, installs = self.apply({"desktop": "available", "graphics": "available"})
+        self.assertEqual((rc, installs), (0, 2))  # no theme rewrite or session restart
         for state in ("failed", "available", "incompatible"):
             with self.subTest(state=state):
                 rc, text, calls = self.apply({"graphics": "available"}, {"graphics": state})
@@ -432,6 +509,26 @@ class UpdateSourcesTests(unittest.TestCase):
         self.assertEqual(payload["class"], "has-updates")
         self.assertEqual(payload["text"], "󰚰")
 
+    def test_failed_desktop_stops_combined_upgrade(self):
+        apply = updates["apply_target"]
+        apt = Mock()
+        with patch.dict(apply.__globals__, prepare_network=Mock(), apply_desktop=lambda: 1, apt_upgrade=apt):
+            self.assertEqual(apply("all"), 1)
+        apt.assert_not_called()
+
+    def test_system_upgrade_preserves_conffiles_and_user_confirmation(self):
+        upgrade = updates["apt_upgrade"]
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.dict(upgrade.__globals__, CACHE=Path(directory) / "cache.json",
+                         cached=dict, apt=lambda: updates["record"]("APT", "available")),
+              patch("subprocess.run") as process, contextlib.redirect_stdout(io.StringIO())):
+            upgrade()
+        args = process.call_args.args[0]
+        self.assertIn("--no-remove", args)
+        self.assertIn("Dpkg::Options::=--force-confold", args)
+        self.assertNotIn("-y", args)
+        self.assertEqual(args[-1], "upgrade")
+
     def test_apt_failure_stops_upgrade(self):
         menu = updates["menu"]
         with (
@@ -439,6 +536,7 @@ class UpdateSourcesTests(unittest.TestCase):
             patch.dict(
                 menu.__globals__,
                 CACHE=Path(directory) / "cache.json",
+                prepare_network=Mock(),
                 cached=dict,
                 apt=lambda: (_ for _ in ()).throw(RuntimeError("mirror failed")),
             ),

@@ -157,41 +157,64 @@ def handle_clipboard_get(conn):
         pass
 
 
-def handle_key(msg):
-    code = msg.get("key", "")
-    sup = bool(msg.get("super", False))
-    ctrl = bool(msg.get("ctrl", False))
-    alt = bool(msg.get("alt", False))
-    shift = bool(msg.get("shift", False))
+SUPER_ACTIONS = {
+    "space": "/usr/local/bin/omarchy-menu-ui apps",
+    "d": "/usr/local/bin/omarchy-dock toggle",
+    "m": "/usr/local/bin/omarchy-menu-ui",
+    "k": "/usr/local/bin/omarchy-menu-ui keybindings",
+    "Escape": "/usr/local/bin/omarchy-menu-ui system",
+    "Return": "alacritty",
+    "w": "swaymsg kill",
+    "q": "swaymsg kill",
+    "j": "swaymsg layout toggle split",
+    "f": "swaymsg fullscreen toggle",
+    "t": "swaymsg floating toggle",
+    "i": "/usr/local/bin/omarchy-toggle-ime",
+    "Tab": "swaymsg workspace next",
+}
 
-    if sup:
-        if code == "space": run_bg("/usr/local/bin/omarchy-menu-ui apps"); return
-        if code == "d": run_bg("/usr/local/bin/omarchy-dock toggle"); return
-        if code == "m": run_bg("/usr/local/bin/omarchy-menu-ui"); return
-        if code == "k": run_bg("/usr/local/bin/omarchy-menu-ui keybindings"); return
-        if code == "Return": run_bg("alacritty"); return
-        if code in ("w", "q"): run_bg("swaymsg kill"); return
-        if code == "f": run_bg("swaymsg fullscreen toggle"); return
-        if code == "t": run_bg("swaymsg floating toggle"); return
-        if code == "i": run_bg("/usr/local/bin/omarchy-toggle-ime"); return
-        if code in ("1", "2", "3", "4", "5"):
-            if shift:
-                run_bg(f"swaymsg 'move container to workspace number {code}; workspace number {code}'")
-            else:
-                run_bg(f"swaymsg workspace number {code}")
+
+def deck_shortcut(code, held):
+    """Only exact chords are desktop actions. Leave other bindings to Sway."""
+    if held == ["logo", "alt"] and code == "space":
+        return SUPER_ACTIONS["m"]
+    if held not in (["logo"], ["logo", "shift"]):
+        return None
+    shift = "shift" in held
+    if code in ("1", "2", "3", "4", "5"):
+        if shift:
+            return f"swaymsg 'move container to workspace number {code}; workspace number {code}'"
+        return f"swaymsg workspace number {code}"
+    if code in ("Left", "Right", "Up", "Down"):
+        return f"swaymsg {'move' if shift else 'focus'} {code.lower()}"
+    if shift:
+        return "swaymsg workspace prev" if code == "Tab" else None
+    return SUPER_ACTIONS.get(code)
+
+
+def handle_key(msg):
+    code = msg.get("key")
+    if not isinstance(code, str) or not code or "\0" in code:
+        return
+    held = []
+    for name in ("super", "ctrl", "alt", "shift"):
+        value = msg.get(name, False)
+        if not isinstance(value, bool):
             return
-        if code in ("Left", "Right", "Up", "Down"):
-            run_bg(f"swaymsg {'move' if shift else 'focus'} {code.lower()}")
-            return
+        if value:
+            # wtype calls the Super modifier "logo".
+            held.append("logo" if name == "super" else name)
+    command = deck_shortcut(code, held)
+    if command:
+        run_bg(command)
+        return
 
     args = ["wtype"]
-    if ctrl: args += ["-M", "ctrl"]
-    if alt: args += ["-M", "alt"]
-    if shift: args += ["-M", "shift"]
+    for modifier in held:
+        args += ["-M", modifier]
     args += ["-k", code]
-    if shift: args += ["-m", "shift"]
-    if alt: args += ["-m", "alt"]
-    if ctrl: args += ["-m", "ctrl"]
+    for modifier in reversed(held):
+        args += ["-m", modifier]
     subprocess.Popen(args, env=wl_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

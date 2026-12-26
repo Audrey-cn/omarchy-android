@@ -38,7 +38,25 @@ object OmarchyDesktopShutdown {
         })
     }
 
-    internal fun claimSession(owner: Any, stop: suspend () -> Unit): Boolean = coordinator.claim(owner, stop)
+    private var maintaining = false
+    internal val hasSession get() = coordinator.hasSession
+    internal var hasOmarchySession = false
+        private set
+    internal fun claimSession(owner: Any, code: String, stop: suspend () -> Unit): Boolean {
+        if (com.fct.tc4.SystemMaintenance.blocked || !coordinator.claim(owner, stop)) return false
+        hasOmarchySession = code == "omarchy"
+        return true
+    }
+
+    internal suspend fun stopForMaintenance() {
+        check(!coordinator.isStopping)
+        maintaining = true
+        try {
+            checkNotNull(coordinator.requestStop()).join()
+        } finally {
+            maintaining = false
+        }
+    }
     internal val isStopping: Boolean get() = coordinator.isStopping
     internal fun releaseSession(owner: Any) = coordinator.release(owner)
     internal fun serviceStarted(service: OmarchyKeepAliveService) { keepAlive = WeakReference(service) }
@@ -67,7 +85,11 @@ object OmarchyDesktopShutdown {
         Global.userRequestedManagementPage = false
         stopKeepAliveService()
         for (activity in activities.keys.toList()) {
-            try { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
+            if (activity.isDestroyed) continue
+            try {
+                if (!maintaining) activity.finishAndRemoveTask()
+                else if (activity !is com.fct.tc4.ui.page.SystemMaintenanceActivity) activity.finish()
+            }
             catch (error: RuntimeException) { Log.w(TAG, "Activity finish failed", error) }
         }
     }

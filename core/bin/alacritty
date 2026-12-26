@@ -8,4 +8,9 @@ case "${OMARCHY_RUNTIME_KIND:-proot}" in
         fi
         ;;
 esac
+if [ -x /usr/local/bin/omarchy-theme-engine.py ] && \
+   { [ -s /root/.config/omarchy/desktop-font ] || [ -s /root/.config/omarchy/desktop-language ] || \
+     [ -s /root/.config/omarchy/desktop-region.json ]; }; then
+    exec /usr/local/bin/omarchy-theme-engine.py terminal "$@"
+fi
 exec /usr/bin/alacritty "$@"

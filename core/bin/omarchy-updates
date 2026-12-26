@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -597,7 +596,43 @@ def refresh():
     return rows
 
 
+def android_app():
+    return os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app"
+
+
+def request_android_maintenance():
+    """Notify this session's FileObserver. Only the Android UI can authorize an upgrade."""
+    directory = os.environ.get("OMARCHY_ANDROID_UPDATES", "")
+    if not android_app() or not re.fullmatch(r"/tmp/system-[a-zA-Z0-9_-]+", directory):
+        return False
+    try:
+        parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            # CLOSE_WRITE is sufficient, including for a second request. Never truncate
+            # an existing file or follow a link out of the APK's temporary directory.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+            os.close(os.open("request", flags, 0o600, dir_fd=parent))
+        finally:
+            os.close(parent)
+    except OSError:
+        return False
+    return True
+
+
+def prepare_network():
+    ensure_dns()
+    apply_local_proxy()
+
+
 def apt_upgrade():
+    if android_app():
+        print("请先保存工作，在 Android 应用「系统备份与回滚」中选择「备份并升级系统」。")
+        print("确认后会关闭桌面，完整备份 Ubuntu，再升级软件包。当前桌面未执行升级。", flush=True)
+        if not request_android_maintenance():
+            print("未能打开维护页。请更新 Android 应用并重新进入桌面，或从容器管理进入。", file=sys.stderr)
+            return 1
+        # A request is not a completed transaction. Do not let callers report success.
+        return os.EX_TEMPFAIL
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -617,7 +652,12 @@ def apt_upgrade():
                 rows[name]["detail"] = "软件包操作已开始，需要重新检查"
         save(rows)
         try:
-            subprocess.run(["apt-get", "upgrade"], check=True)
+            # Keep APT's interactive confirmation. Never remove packages or
+            # replace locally modified conffiles as part of a desktop update.
+            subprocess.run(
+                ["apt-get", "--no-remove", "--no-install-recommends",
+                 "-o", "Dpkg::Options::=--force-confold", "upgrade"], check=True
+            )
         except (OSError, subprocess.SubprocessError) as error:
             rows["apt"] = record("APT · 当前配置的软件源", "failed", detail=str(error))
             save(rows)
@@ -669,66 +709,63 @@ def apply_desktop():
             return 1
         updated = True
 
-    if updated:
-        theme_engine = BIN / "omarchy-theme-engine.py"
-        if theme_engine.exists():
-            print("▶ 正在重载桌面配置与顶栏...")
-            subprocess.run([str(theme_engine), "restore"], check=False)
-        deck_bridge = BIN / "omarchy-deck-bridge.py"
-        if deck_bridge.exists():
-            subprocess.run(["pkill", "-f", "omarchy-deck-bridge.py"], check=False)
-            time.sleep(0.2)
-            with open("/tmp/deck-bridge.log", "ab") as logf:
-                subprocess.Popen(
-                    ["python3", str(deck_bridge)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=logf,
-                    stderr=logf,
-                    start_new_session=True,
-                )
+    # The current session belongs to the user. Do not rewrite active theme
+    # files or kill a running deck bridge while changing the package.
     print("▶ 正在刷新更新状态...")
     refreshed = refresh()
     signal_waybar()
     if not desktop_ready(refreshed, after=True):
         return 1
     if updated:
-        print("✓ Omarchy 桌面环境更新完成")
+        print("✓ Omarchy 桌面环境更新完成，重新进入桌面后生效")
     else:
         print("✓ Omarchy 桌面环境已是最新")
     return 0
 
 
 def apply_target(target):
+    if android_app() and target in ("apt", "all"):
+        if target == "all":
+            print("Android 系统升级与桌面组件更新分开进行。请另行选择「更新 Omarchy 桌面环境」。")
+        return apt_upgrade()
+    prepare_network()
     rc = 0
     if target in ("desktop", "all"):
         rc = apply_desktop() or rc
+        if rc:
+            return rc
     if target in ("apt", "all"):
         print("▶ 正在升级 Linux 系统软件包 (APT)...")
         apt_upgrade()
-        theme_engine = BIN / "omarchy-theme-engine.py"
-        if theme_engine.exists():
-            subprocess.run([str(theme_engine), "ensure-bg"], check=False)
         print("▶ 正在刷新更新状态...")
-        refresh()
+        result = refresh().get("apt", {})
         signal_waybar()
-        print("✓ Linux 系统软件包升级完成")
+        if result.get("state") == "available":
+            print("仍有可升级的软件包，请检查保留项或分阶段更新。")
+        elif result.get("state") != "current":
+            print("无法确认系统软件包状态，请重新检查。", file=sys.stderr)
+            return 1
+        else:
+            print("✓ Linux 系统软件包升级完成")
     return rc
 
 
 def menu():
     rows = cached()
-    info = _core_summary(rows)
+    app = android_app()
     if not rows:
         print("尚无检查记录")
     else:
         for key in ("desktop", *RUNTIME_SOURCES, "apt"):
             if key in rows:
                 display({key: rows[key]})
-    print(
-        "\n1 检查更新   2 升级 Linux 系统软件包 (APT)   3 更新 Omarchy 桌面环境\n"
-        "4 恢复上次桌面更新   5 清理冗余软件包 (APT autoremove)   6 本机组件清单   回车退出"
-    )
+    upgrade = "在 Android 应用中备份并升级系统" if app else "升级 Linux 系统软件包 (APT)"
+    cleanup = "" if app else "5 清理冗余软件包 (APT autoremove)   "
+    print(f"\n1 检查更新   2 {upgrade}   3 更新 Omarchy 桌面环境\n"
+          f"4 恢复上次桌面更新   {cleanup}6 本机组件清单   回车退出")
     choice = input("选择 > ").strip()
+    if choice in ("1", "4"):
+        prepare_network()
     if choice == "1":
         rows = refresh()
         signal_waybar()
@@ -737,16 +774,17 @@ def menu():
                 display({key: rows[key]})
         return int(not desktop_ready(rows) or rows.get("apt", {}).get("state") == "failed")
     if choice == "2":
-        apt_upgrade()
-        refresh()
-        signal_waybar()
+        return apply_target("apt")
     elif choice == "3":
-        return apply_desktop()
+        return apply_target("desktop")
     elif choice == "4":
         subprocess.run([BIN / "omarchy-component-update", "recover"], check=True)
         refresh()
         signal_waybar()
     elif choice == "5":
+        if app:
+            print("系统升级不会移除软件包。如需手动清理，请先在应用内完整备份。", file=sys.stderr)
+            return 1
         subprocess.run(["apt-get", "autoremove"], check=True)
     elif choice == "6":
         subprocess.run(
@@ -763,9 +801,8 @@ def main():
     parser.add_argument("target", nargs="?", choices=["desktop", "apt", "all"])
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    if args.action in ("check", "apply", "menu"):
-        ensure_dns()
-        apply_local_proxy()
+    if args.action == "check":
+        prepare_network()
     if args.action == "sources":
         print(
             json.dumps(

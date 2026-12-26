@@ -116,7 +116,9 @@ kill() { echo "kill $*"; }
 
     def menu_commands(self, route):
         action = MENU["execute_item_action"]
-        with patch.dict(action.__globals__, run_in_terminal=lambda title, cmd: commands.append(cmd)):
+        with patch.dict(action.__globals__, run_in_terminal=lambda title, cmd: commands.append(cmd),
+                        software_entries=lambda: {f"remove.ai.desktop.{app}": app
+                                                   for app in ("claude", "chatgpt", "cc-switch", "amp")}):
             commands = []
             action(route, {"action": "echo upstream-action"}, "Fixture")
         self.assertEqual(len(commands), 1)
@@ -148,6 +150,7 @@ kill() { echo "kill $*"; }
                         with patch.dict(
                             navigate.__globals__,
                             load_menu_data=lambda: (menu, {}),
+                            software_entries=lambda: {f"{parent}.desktop.cc-switch": "CC Switch"},
                             wofi_pick=pick,
                             execute_item_action=lambda key, item, label: selected.append(key),
                         ):
@@ -155,11 +158,13 @@ kill() { echo "kill $*"; }
                         self.assertEqual(selected, [f"{target}.cc-switch"])
 
     def test_desktop_removal_routes_match_existing_app_actions(self):
-        for app in ("claude", "chatgpt", "hermes", "cc-switch", "doubao-say", "amp"):
+        for app in ("claude", "chatgpt", "cc-switch", "amp"):
             with self.subTest(app=app):
                 legacy = self.menu_commands(f"remove.ai.{app}")
                 modern = self.menu_commands(f"remove.ai.desktop.{app}")
                 self.assertEqual(modern, legacy)
+                self.assertEqual(shlex.split(modern),
+                                 ["python3", "/usr/local/bin/omarchy-software.py", "run", f"remove.ai.desktop.{app}"])
 
 
 class GuestInstallerTests(unittest.TestCase):
@@ -168,7 +173,7 @@ class GuestInstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             install_script = (BIN / "omarchy-installer.sh").read_text()
-            install_script = install_script.replace('detect_local_proxy\n', '')
+            install_script = install_script.replace('*) detect_local_proxy ;;', '*) : ;;')
             install_script = install_script.replace(
                 "\nensure_apt_updated\n\ncase", '\nwrite_launcher() { cat > "$1"; }\nensure_apt_updated\n\ncase',
             )
@@ -177,6 +182,7 @@ class GuestInstallerTests(unittest.TestCase):
             for path in ("etc/apt/sources.list.d", "usr/sbin", "var/lib/apt/lists", "tmp"):
                 (root / path).mkdir(parents=True)
             (root / "etc/resolv.conf").write_text("fixture\n")
+            (root / "etc/os-release").write_text("VERSION_CODENAME=noble\n")
             if apt_index:
                 (root / "var/lib/apt/lists/index").write_text("fixture\n")
             for name in ("omarchy-fix-desktops", "omarchy-install-hermes", "omarchy-launch-webapp"):
@@ -188,8 +194,6 @@ class GuestInstallerTests(unittest.TestCase):
 curl() {
     if [[ $* == *farion1231/cc-switch/releases/latest* ]]; then
         echo https://github.com/farion1231/cc-switch/releases/tag/v3.15.0
-    elif [[ $* == *ollama.com/install.sh* ]]; then
-        echo 'echo ollama-install'
     else
         printf 'curl %s\\n' "$*"
         while (( $# )); do
@@ -197,6 +201,15 @@ curl() {
             shift
         done
     fi
+}
+dpkg() { echo arm64; }
+dpkg-deb() {
+    if [[ $3 == Architecture ]]; then echo arm64; return; fi
+    case "$2" in
+        */cc-switch_arm64.deb) echo cc-switch ;;
+        */chatgpt_arm64.deb) echo chatgpt ;;
+        */vscode-arm64.deb) echo code ;;
+    esac
 }
 apt-get() {
     printf 'apt-get %s\\n' "$*"
@@ -223,7 +236,8 @@ npm() { echo "npm $*"; }
 update-desktop-database() { :; }
 """
             result = subprocess.run(
-                ["bash", "-c", stubs + install_script, "installer", key, "Fixture"],
+                ["bash", "-c", stubs + install_script, "installer", "--adapter", key, "Fixture"],
+                input="y\n",
                 env=dict(os.environ, FIXTURE=temp, FAIL_INSTALL=str(int(fail_install))),
                 capture_output=True, text=True,
             )
@@ -239,22 +253,9 @@ update-desktop-database() { :; }
             "chatgpt": "chatgpt_arm64.deb",
             "claude": "apt-get install -y --no-install-recommends claude-desktop",
             "hermes": "omarchy-install-hermes",
-            "doubao-say": "正在安装 Doubao",
-            "grok-bot": "为 Grok 创建",
-            "perplexity": "为 Perplexity 创建",
-            "antigravity": "为 Antigravity 创建",
-            "amp": "为 Amp 创建",
-            "ollama": "ollama-install",
-            "openclaw": "npm install -g openclaw",
-            "lm-studio": "仅提供 x86_64",
-            "herdr": "仅提供 x86_64",
-            "t3-code": "仅提供 x86_64",
-            "opencode": "npm install -g @opencode/cli",
         }
         for app, expected in adapters.items():
             prefixes = ["install.ai", "install.ai.desktop"]
-            if app in ("ollama", "opencode"):
-                prefixes.append("install.ai.cli")
             for prefix in prefixes:
                 key = f"{prefix}.{app}"
                 with self.subTest(key=key):
@@ -265,11 +266,20 @@ update-desktop-database() { :; }
                         self.assertIn("omarchy-fix-desktops", result.stdout)
 
     def test_desktop_ai_adapters_without_apt_skip_index_refresh(self):
-        for route in ("desktop.hermes", "desktop.grok-bot", "desktop.lm-studio", "cli.ollama", "cli.opencode"):
+        result, _, _ = self.run_installer("install.ai.desktop.hermes", apt_index=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("apt-get", result.stdout)
+
+    def test_unknown_cli_and_mismatched_desktop_routes_do_not_run_unverified_installers(self):
+        for route in ("desktop.doubao-say", "desktop.opencode", "desktop.openclaw", "desktop.lm-studio",
+                      "desktop.herdr", "desktop.t3-code", "cli.ollama", "cli.opencode"):
             with self.subTest(route=route):
                 result, _, _ = self.run_installer(f"install.ai.{route}", apt_index=False)
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("未执行任何安装", result.stderr)
                 self.assertNotIn("apt-get", result.stdout)
+                self.assertNotIn("curl", result.stdout)
+                self.assertNotIn("npm", result.stdout)
 
     def test_tailscale_menu_configures_signed_repo_and_cleans_policy(self):
         for fail in (False, True):
@@ -285,9 +295,12 @@ update-desktop-database() { :; }
                 self.assertFalse(policy_exists)
                 self.assertEqual("omarchy-pocket-server --with-tailscale --with-vnc" in result.stdout, not fail)
 
-    def test_theme_message_reports_24_themes(self):
-        result, _, _ = self.run_installer("install.style.theme")
-        self.assertIn("24 套", result.stdout)
+    def test_theme_route_opens_real_picker_instead_of_only_printing_a_hint(self):
+        software = runpy.run_path(str(BIN / "omarchy-software.py"))
+        with patch.dict(software["run"].__globals__, noble=lambda: True, adapter=lambda name: True,
+                        packages=lambda: ({}, set())), patch("subprocess.run") as invoke:
+            software["run"]("install.style.theme")
+            self.assertEqual(invoke.call_args.args[0], (BIN / "omarchy-menu-ui", "appearance.theme"))
 
 
 class WallpaperSelfHealTests(unittest.TestCase):

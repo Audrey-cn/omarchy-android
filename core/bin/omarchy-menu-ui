@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""
-Official Omarchy Menu & App Grid Engine (zh-CN / Multilingual)
-Directly parses /root/.local/share/omarchy/default/omarchy/omarchy-menu.jsonc
-and /root/.local/share/omarchy/default/i18n/zh-CN/menu.json so that EVERY single
-official Omarchy menu item (Apps Grid, Agent/智能体, Appearance/外观, Trigger/触发,
-Setup/设置 -> Security/安全 -> 免密 sudo & 免 sudo Docker, Install/安装 -> AI/开发/
-服务/编辑器/终端/样式/预装应用, Remove/移除, Update/更新, Learn/学习, System/系统)
-is 100% present and localized in Chinese!
-"""
+"""Render the image menu in source order. Only dispatch audited local actions."""
+import shlex
 import os
 import re
 import sys
-import glob
 import json
+from functools import cache
+from pathlib import Path
+import runpy
 import subprocess
 
 OMARCHY_PATH = "/root/.local/share/omarchy"
 STATE_DIR = "/root/.local/state/omarchy/current"
+APP_DIR = Path("/root/.local/share/applications")
 MENU_JSONC = f"{OMARCHY_PATH}/default/omarchy/omarchy-menu.jsonc"
 I18N_ZH = f"{OMARCHY_PATH}/default/i18n/zh-CN/menu.json"
 
@@ -27,7 +23,7 @@ def get_swaysock():
     return select_sway_socket(os.environ)
 
 def wl_env():
-    return {
+    return theme_engine().get("desktop_env", dict)({
         **os.environ,
         "OMARCHY_PATH": OMARCHY_PATH,
         "PATH": f"/usr/local/sbin:/usr/local/bin:{OMARCHY_PATH}/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -37,7 +33,7 @@ def wl_env():
         "DISPLAY": os.environ.get("DISPLAY", ":0"),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
-    }
+    })
 
 def load_menu_data():
     with open(MENU_JSONC, "r", encoding="utf-8") as f:
@@ -76,20 +72,34 @@ def browser_menu_entries(upstream_children):
     return supported + [(key, {**item, "label": item.get("label", key) + "（未适配）"})
                         for key, item in upstream_children if key not in keys]
 
-def wofi_pick(prompt, rows, width=330, height=380, columns=1):
+@cache
+def theme_engine():
+    engine = Path(__file__).resolve().with_name("omarchy-theme-engine.py")
+    return runpy.run_path(str(engine))
+
+
+def wofi_pick(prompt, rows, width=330, height=380, columns=1, style_override=None):
     kill_wofi()
     inp = "\n".join(rows)
+    style, base = style_override, None
+    if style is None:
+        _, style, base = theme_engine()["panel_files"]("wofi")
     cmd = [
         "wofi", "--dmenu", "--insensitive",
         "--prompt", prompt,
         "--width", str(width),
         "--height", str(height),
         "--columns", str(columns),
-        "--style", "/root/.config/wofi/style.css",
         "--cache-file", "/dev/null"
     ]
-    p = subprocess.run(cmd, input=inp, text=True, capture_output=True, env=wl_env())
-    return p.stdout.strip()
+    if style:
+        cmd += ["--style", str(style)]
+    try:
+        p = subprocess.run(cmd, input=inp, text=True, capture_output=True, env=wl_env())
+        return p.stdout.rstrip("\n") if p.returncode == 0 else ""
+    finally:
+        if base:
+            style.unlink(missing_ok=True)
 
 def show_app_grid():
     kill_wofi()
@@ -98,8 +108,8 @@ def show_app_grid():
     subprocess.Popen(["/usr/local/bin/omarchy-app-grid"], env=env)
 
 def run_in_terminal(title, shell_cmd):
-    script = f"clear; echo '=== {title} ==='; echo ''; {shell_cmd}; echo ''; read -n 1 -s -r -p '按任意键关闭 (Press any key to close)...'"
-    subprocess.Popen(["alacritty", "-e", "bash", "-c", script], env=wl_env())
+    script = f"clear; echo {shlex.quote('=== ' + title + ' ===')}; echo ''; {shell_cmd}; echo ''; read -n 1 -s -r -p '按任意键关闭 (Press any key to close)...'"
+    subprocess.Popen([actions()["default_command"]("terminal"), "-e", "bash", "-c", script], env=wl_env())
 
 def manage_sshd(stop=False):
     listener = """sshd_listening() {
@@ -128,8 +138,60 @@ else
 fi"""
     run_in_terminal("SSHD 服务管理", listener + command)
 
+def active_shortcuts():
+    """Show recognized physical Sway bindings. Never put user commands in the picker."""
+    try:
+        config = json.loads(subprocess.check_output(
+            ["swaymsg", "-r", "-t", "get_config"], env=wl_env(), timeout=2, text=True))["config"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        config = ""
+    names = {"Mod4": "Super", "Mod1": "Alt", "space": "Space", "Return": "Enter"}
+    actions = {
+        "exec alacritty": "终端", "exec /usr/local/bin/omarchy-menu-ui apps": "应用网格",
+        "exec /usr/local/bin/omarchy-menu-ui": "主菜单",
+        "exec /usr/local/bin/omarchy-menu-ui keybindings": "快捷键速查",
+        "exec /usr/local/bin/omarchy-dock toggle": "显示或隐藏 Dock",
+        "kill": "关闭窗口", "layout toggle split": "切换分屏方向", "floating toggle": "浮动或平铺",
+        "fullscreen toggle": "切换全屏", "workspace next": "下一个工作区", "workspace prev": "上一个工作区",
+    }
+    for key, label in (("left", "左"), ("right", "右"), ("up", "上"), ("down", "下")):
+        actions["focus " + key] = "向" + label + "切换焦点"
+        actions["move " + key] = "向" + label + "移动窗口"
+    for i in range(1, 6):
+        actions[f"workspace number {i}"] = f"工作区 {i}"
+        actions[f"move container to workspace number {i}"] = f"移动到工作区 {i}"
+    rows = []
+    for line in config.splitlines():
+        fields = line.strip().split(None, 2)
+        if len(fields) != 3:
+            continue
+        cmd, key, value = fields
+        if cmd == "set" and value in ("Mod4", "Mod1"):
+            names[key] = names[value]
+        if cmd == "bindsym" and value in actions:
+            combo = " + ".join(names.get(k, k.upper() if len(k) == 1 else k) for k in key.split("+"))
+            rows.append(f"{combo}  →  {actions[value]}")
+    lines = (rows or ["未识别到标准绑定，请查看当前 Sway 配置"]) + [
+        "屏幕键盘  Super + M  →  主菜单", "屏幕键盘  Super + I  →  切换输入法",
+        "屏幕键盘  Super + Esc  →  系统菜单"]
+
+
+    if english():
+        names = {"主菜单":"Menu", "终端":"Terminal", "应用网格":"Apps", "屏幕键盘":"On-screen", "快捷键速查":"Keybindings",
+                 "系统菜单":"System", "切换输入法":"Input method", "显示或隐藏 Dock":"Toggle Dock", "关闭窗口":"Close",
+                 "切换分屏方向":"Split direction", "浮动或平铺":"Toggle floating", "切换全屏":"Fullscreen",
+                 "下一个工作区":"Next workspace", "上一个工作区":"Previous workspace", "移动到工作区":"Move to workspace",
+                 "工作区":"Workspace", "未识别到标准绑定，请查看当前 Sway 配置":"See your Sway configuration"}
+        for key, label in (("Left", "左"), ("Right", "右"), ("Up", "上"), ("Down", "下")):
+            names["向" + label + "切换焦点"] = "Focus " + key
+            names["向" + label + "移动窗口"] = "Move " + key
+        for zh, en in names.items():
+            lines = [line.replace(zh, en) for line in lines]
+    return lines
+
+
 def handle_special_route(route):
-    if route == "update":
+    if route in ("update", "update.omarchy"):
         kill_wofi()
         subprocess.Popen(
             ["/usr/local/bin/omarchy-panel", "update"],
@@ -157,6 +219,9 @@ def handle_special_route(route):
         subprocess.Popen(["/usr/local/bin/omarchy-image-picker", "background"], env=env)
         return True
     if route == "learn.keybindings":
+        if os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app" or english():
+            wofi_pick(tr("当前 Sway 快捷键和屏幕键盘", "Sway and on-screen shortcuts"), active_shortcuts(), 580, 440)
+            return True
         mod_label = "Alt / Super"
         try:
             mc = json.load(open("/root/.config/omarchy/modifier.json", encoding="utf-8"))
@@ -188,250 +253,402 @@ def handle_special_route(route):
         return True
     return False
 
+def remove_webapp():
+    """Only offer actual Web App launchers. Never guess from the display name."""
+    choices = {}
+    if APP_DIR.is_dir() and not any(p.is_symlink() for p in (APP_DIR, *APP_DIR.parents)):
+        for path in sorted(APP_DIR.glob("*.desktop")):
+            if path.is_symlink() or not path.is_file() or not path.name.isprintable():
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            section = data.split(b"[Desktop Entry]", 1)
+            if len(section) != 2:
+                continue
+            main = section[1].split(b"\n[", 1)[0]
+            commands = [line for line in main.splitlines() if line.startswith(b"Exec=")]
+            if len(commands) == 1 and re.match(
+                    rb"Exec=(?:/usr/local/bin/)?omarchy-(?:launch-webapp|webapp-handler)\s", commands[0]):
+                choices[path.name] = path, data
+    if not choices:
+        wofi_pick(tr("网页应用", "Web apps"), [tr("没有找到可移除的网页应用快捷方式", "No web shortcuts to remove")], 430, 160)
+        return
+    selected = wofi_pick(tr("选择网页应用快捷方式", "Choose a web shortcut"), list(choices))
+    if selected not in choices:
+        return
+    confirm = tr("确认移除 ", "Remove ") + selected
+    if wofi_pick(tr("只移除快捷方式", "Remove shortcut only"), [tr("取消", "Cancel"), confirm], 470, 205) != confirm:
+        return
+    path, original = choices[selected]
+    try:
+        if not any(p.is_symlink() for p in (path, *path.parents)) and path.is_file() and path.read_bytes() == original:
+            path.unlink()
+            return
+    except OSError:
+        pass
+    wofi_pick("未移除快捷方式", ["文件已变化或无法访问，请重新检查"], 440, 160)
+
+
+
+@cache
+def sibling(name):
+    return runpy.run_path(str(Path(__file__).resolve().with_name(name)))
+
+
+def english():
+    return theme_engine().get("desktop_language", lambda: "zh-CN")() == "en"
+
+
+def tr(zh, en):
+    return en if english() else zh
+
+
+def software_entries():
+    return sibling("omarchy-software.py")["available"](english=english())
+
+
+def refresh_chrome():
+    if session_running("waybar"):
+        subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
+    subprocess.Popen(["/usr/local/bin/omarchy-dock", "refresh"], env=wl_env())
+
+
+def choose_provider(key):
+    engine = theme_engine()
+    if key == "appearance.font":
+        current = engine["desktop_font"]()
+        labels = {"": tr("主题默认字体", "Theme default")}
+        labels.update({f: f for f in engine["desktop_fonts"]()})
+        save = engine["save_desktop_font"]
+        title = tr("字体", "Font")
+    else:
+        current = engine["desktop_language"]()
+        labels = {k: {"zh-CN": "简体中文", "en": "English"}[k] for k in engine["desktop_languages"]()}
+        save = engine["save_desktop_language"]
+        title = tr("语言", "Language")
+    if not labels:
+        raise ValueError(tr("未检测到 UTF-8 语言环境", "No UTF-8 locale found"))
+    rows = {text + ("  ✓" if value == current else ""): value for value, text in labels.items()}
+    selected = wofi_pick(title + "…", list(rows), 520 if key == "appearance.font" else 300,
+                         min(480, 95 + len(rows) * 40))
+    if selected not in rows:
+        return
+    value = rows[selected]
+    if key == "appearance.font":
+        style = engine["font_preview"](value)
+        try:
+            apply = tr("应用字体", "Apply font") + "  " + labels[value]
+            if wofi_pick("Omarchy  Aa Bb  0O 1l  →  中文", [apply, tr("取消", "Cancel")],
+                         520, 185, style_override=style) != apply:
+                return
+        finally:
+            style.unlink(missing_ok=True)
+    if current != value:
+        save(value)
+        refresh_chrome()
+
+
+def dock_choice(key):
+    setting, _, value = key.removeprefix("appearance.dock.").partition(".")
+    if setting == "background" and value == "clear":
+        value = "none"
+    valid = sibling("omarchy-dock")["CHOICES"]
+    if setting not in valid or value not in valid[setting]:
+        raise ValueError(tr("无效的 Dock 设置", "Invalid Dock setting"))
+    return setting, value
+
+
+def occupied(position):
+    return position == (theme_engine()["bar_setting"]("position") or "top") and session_running("waybar")
+
+
 def execute_item_action(key, item, zh_label):
-    action = item.get("action", "")
-    # 1. Security & Setup (Unified with Waybar indicator!)
-    if key == "setup.security.passwordless-sudo":
-        os.makedirs("/etc/sudoers.d", exist_ok=True)
-        pfile = "/etc/sudoers.d/omarchy-nopasswd"
-        if os.path.exists(pfile):
-            os.remove(pfile)
-            subprocess.run(["/usr/local/bin/omarchy_session.py", "signal", "waybar", "10"], env=wl_env())
-            run_in_terminal("免密 sudo (Passwordless Sudo)", "echo '已关闭免密 sudo (Passwordless Sudo Disabled).'")
+    try:
+        dispatch(key, item, zh_label)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        try:
+            tools()["note_error"](exc)
+        except (OSError, KeyError, ValueError):
+            pass
+        wofi_pick(tr("操作未完成", "Could not finish"), [(str(exc) or zh_label).partition("\n")[0][:120]], 520, 160)
+
+
+def dispatch(key, item, zh_label):
+    if handle_special_route(key):
+        return
+    if (key.startswith(("setup.network.", "setup.region.edition.", "setup.plugin.", "update.hardware."))
+            or key in {"setup.security.fingerprint", "setup.security.ssh-agent", "update.themes", "update.icons", "update.games", "system.logout", "system.suspend", "update.time", "learn.herdr-keybindings"}
+            ) and key in noble()["capabilities"](globals())[0] and key != "setup.network.dns":
+        noble()["execute"](key, globals())
+        return
+    if key in ("appearance.font", "setup.region.language"):
+        choose_provider(key)
+        return
+    if key.startswith("appearance.dock."):
+        setting, value = dock_choice(key)
+        if setting == "position" and occupied(value):
+            raise ValueError(tr("请先移动或隐藏顶栏", "Move or hide the bar first"))
+        # With no current instance this command becomes the long-lived Dock.
+        proc = subprocess.Popen(["/usr/local/bin/omarchy-dock", setting, value], env=wl_env())
+        try:
+            if proc.wait(timeout=0.6):
+                raise ValueError(tr("请检查 Dock 配置或目录权限", "Check Dock preferences and permissions"))
+        except subprocess.TimeoutExpired:
+            pass
+        return
+    if key in ("system.snapshots", "system.snapshots.restore"):
+        if os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app":
+            request = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-updates"))).get(
+                "request_android_maintenance")
+            if request and request():
+                return
+            wofi_pick(tr("系统备份与回滚", "System recovery"), [tr("请在 Android 应用的控制中心打开系统备份与回滚", "Open System recovery in the Android control center")], 540, 170)
         else:
-            with open(pfile, "w") as f:
-                f.write("ALL ALL=(ALL) NOPASSWD: ALL\n")
-            os.chmod(pfile, 0o440)
-            subprocess.run(["/usr/local/bin/omarchy_session.py", "signal", "waybar", "10"], env=wl_env())
-            run_in_terminal("免密 sudo (Passwordless Sudo)", "echo '✓ 已启用免密 sudo (/etc/sudoers.d/omarchy-nopasswd)!'")
+            wofi_pick("快照", ["当前桌面不支持上游系统快照"], 400, 160)
         return
-    if key == "setup.security.sudoless-docker":
-        run_in_terminal("免 sudo Docker (Sudoless Docker)", "groupadd -f docker && usermod -aG docker root && echo '✓ 已配置免 sudo Docker 用户组!'")
+    if key in ("appearance.top-bar.hide", "appearance.top-bar.show"):
+        visible = session_running("waybar")
+        if visible and key.endswith(".hide"):
+            __import__("omarchy_session").stop_session_processes({"waybar"}, wl_env())
+        elif not visible and key.endswith(".show"):
+            subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
         return
-    if key in ("setup.security.sshd", "setup.security.ssh.sshd", "setup.security.ssh.stop-logins"):
+    if key.startswith(("appearance.top-bar.background.", "appearance.top-bar.position.",
+                       "appearance.top-bar.indicators.clock.", "appearance.top-bar.indicators.battery-percentage-")):
+        setting, _, choice = key.removeprefix("appearance.top-bar.").partition(".")
+        if setting == "indicators":
+            if choice.startswith("clock."):
+                choice = choice.removeprefix("clock.")
+                setting = "vertical-clock" if choice.startswith("stacked-") else "clock"
+            else:
+                setting, choice = "battery-percentage", choice.removeprefix("battery-percentage-")
+        try:
+            notice = theme_engine()["save_bar_setting"](setting, choice)
+        except ValueError as exc:
+            wofi_pick("顶栏设置未更改", [str(exc)], 510, 160)
+        except OSError:
+            wofi_pick("顶栏设置未保存", ["请检查配置目录和剩余空间"], 430, 160)
+        else:
+            if notice:
+                wofi_pick("时钟格式已保存", [notice], 430, 160)
+                return
+            try:
+                subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
+            except OSError:
+                wofi_pick("偏好已保存", ["顶栏启动失败，请重新打开桌面"], 430, 160)
+        return
+    if key in ("setup.security.sshd", "setup.security.ssh.sshd", "setup.security.ssh.stop-logins") and os.environ.get("OMARCHY_RUNTIME_KIND") != "proot-app":
         manage_sshd(stop=key == "setup.security.ssh.stop-logins")
         return
-    if key == "setup.security.ssh-agent":
-        run_in_terminal("SSH Agent", "eval $(ssh-agent -s) && ssh-add -l || true")
+    if key == "remove.webapp":
+        remove_webapp()
         return
-    if key.startswith("setup.network") or key.startswith("trigger.hardware.network"):
-        subprocess.Popen(["/usr/local/bin/omarchy-panel", "network"], env={**wl_env(), "GDK_BACKEND": "wayland"})
-        return
-    if key.startswith("setup.audio") or key.startswith("trigger.hardware.audio"):
-        subprocess.Popen(["/usr/local/bin/omarchy-panel", "audio"], env={**wl_env(), "GDK_BACKEND": "wayland"})
-        return
-    if key.startswith("setup.bluetooth") or key.startswith("trigger.hardware.bluetooth"):
-        subprocess.Popen(["/usr/local/bin/omarchy-panel", "bluetooth"], env={**wl_env(), "GDK_BACKEND": "wayland"})
-        return
-    if key.startswith("setup.monitor") or key.startswith("trigger.hardware.display"):
-        subprocess.Popen(["/usr/local/bin/omarchy-panel", "monitor"], env={**wl_env(), "GDK_BACKEND": "wayland"})
-        return
-    if key.startswith("setup.keyboard") or key.startswith("setup.input"):
-        subprocess.Popen(["/usr/local/bin/omarchy-panel", "keyboard"], env={**wl_env(), "GDK_BACKEND": "wayland"})
-        return
-
-    # 2. Trigger (Capture / Toggles)
-    if key.startswith("trigger.capture.screenshot"):
-        os.makedirs("/mnt/sdcard/Pictures", exist_ok=True)
-        out = f"/mnt/sdcard/Pictures/omarchy-$(date +%Y%m%d-%H%M%S).png"
-        if "region" in key or "area" in key:
-            subprocess.Popen(["bash", "-c", f'g=$(slurp); [ -n "$g" ] && grim -g "$g" "{out}" && notify-send "已区域截屏" "{out}"'], env=wl_env())
+    if key.startswith(("install.", "remove.")):
+        route = software_route(key)
+        allowed = software_entries()
+        if route in allowed:
+            run_in_terminal(allowed[route], "python3 /usr/local/bin/omarchy-software.py run " + shlex.quote(route))
         else:
-            subprocess.Popen(["bash", "-c", f'grim "{out}" && notify-send "已全屏截屏" "{out}"'], env=wl_env())
+            reason = sibling("omarchy-software.py")["catalog"]().get(route, {}).get("reason")
+            wofi_pick(zh_label, [tr(reason or "没有匹配的软件操作，未更改文件", "Unavailable on this system. No files changed.")], 510, 165)
         return
-    if key.startswith("trigger.toggle.notifications"):
-        subprocess.Popen(["/usr/local/bin/omarchy-indicator", "toggle", "dnd"], env=wl_env())
+    if key == "system.about" or key in actions()["routes"](english()):
+        actions()["execute"](key, globals())
         return
-    if key.startswith("trigger.toggle.nightlight"):
-        subprocess.Popen(["/usr/local/bin/omarchy-indicator", "toggle", "night"], env=wl_env())
+    if key in tools()["routes"](english()):
+        tools()["execute"](key, globals())
         return
-    if key.startswith("trigger.toggle.idle"):
-        subprocess.Popen(["/usr/local/bin/omarchy-indicator", "toggle", "awake"], env=wl_env())
-        return
+    # Older Android shortcuts must not execute an Arch shell string from JSONC.
+    wofi_pick(zh_label, [tr("当前桌面没有对应的设备或组件", "Requires a different device or desktop component")], 500, 160)
 
-    # 3. Appearance (Top Bar Background / Position / Hide / Gaps)
-    if key.startswith("appearance.top-bar.hide") or key.startswith("appearance.top-bar.show"):
-        if session_running("waybar"):
-            __import__("omarchy_session").stop_session_processes({"waybar"}, wl_env())
-        else:
-            subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
-        return
-    if key.startswith("appearance.top-bar.background."):
-        style_mode = key.rsplit(".", 1)[-1]
-        css_p = "/root/.config/waybar/style.css"
-        if os.path.exists(css_p):
-            css = open(css_p, encoding="utf-8").read()
-            css = re.sub(r"\n/\* BAR_BG_OVERRIDE \*/[\s\S]*?/\* END_BAR_BG_OVERRIDE \*/", "", css)
-            if style_mode == "clear":
-                bg_rule = "window#waybar { background-color: transparent; }"
-            elif style_mode == "glassy":
-                bg_rule = "window#waybar { background-color: alpha(@background, 0.72); }"
-            else:
-                bg_rule = "window#waybar { background-color: @background; }"
-            css += f"\n/* BAR_BG_OVERRIDE */\n{bg_rule}\n/* END_BAR_BG_OVERRIDE */\n"
-            open(css_p, "w", encoding="utf-8").write(css)
-            subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
-        return
-    if key.startswith("appearance.top-bar.position."):
-        pos = "bottom" if "bottom" in key else "top"
-        wb_p = "/root/.config/waybar/config.jsonc"
-        if os.path.exists(wb_p):
-            wb = json.load(open(wb_p, encoding="utf-8"))
-            wb["position"] = pos
-            json.dump(wb, open(wb_p, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-            subprocess.Popen(["/usr/local/bin/launch-waybar"], env=wl_env())
-        return
-    if key.startswith("appearance.windows.gaps"):
-        subprocess.run(["swaymsg", "gaps inner all toggle 5; gaps outer all toggle 10"], env=wl_env())
-        return
 
-    # 4. System Actions (Android-safe)
-    if key == "system.about":
-        run_in_terminal("关于 Omarchy (About)", f"cat {OMARCHY_PATH}/logo.txt; echo ''; fastfetch")
-        return
-    if key == "system.screensaver":
-        subprocess.Popen(["alacritty", "-e", "btop", "--utf-force"], env=wl_env())
-        return
-    if key in ("system.logout", "system.lock", "system.suspend", "system.hibernate"):
-        try:
-            os.makedirs("/tmp/omarchy-browser-queue", exist_ok=True)
-            with open(f"/tmp/omarchy-browser-queue/act_{os.getpid()}.json", "w") as f:
-                json.dump({"action": "go_home"}, f)
-        except Exception:
-            subprocess.Popen(["am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"])
-        return
-    if key == "system.reboot":
-        subprocess.Popen(["/data/adb/start-omarchy.sh"])
-        return
+def actions():
+    return sibling("omarchy-menu-actions.py")
 
-    # 5. Install, Update, Remove (Native Ubuntu ARM64!)
-    if key.startswith("install."):
-        run_in_terminal(f"安装 (Install): {zh_label}", f"/usr/local/bin/omarchy-installer.sh '{key}' '{zh_label}'")
-        return
-    if key.startswith("remove."):
-        if key.startswith("remove.ai.desktop."):
-            key = "remove.ai." + key.removeprefix("remove.ai.desktop.")
-        if key == "remove.package":
-            cmd = "pkg=$(dpkg-query -W -f='${Package}\\n' | sort | fzf --prompt='选择要卸载的软件包 > '); [ -n \"$pkg\" ] && DEBIAN_FRONTEND=noninteractive apt-get remove -y \"$pkg\" && echo \"✓ 已卸载 $pkg\""
-        elif key == "remove.webapp":
-            cmd = "f=$(ls /root/.local/share/applications/*.desktop 2>/dev/null | fzf --prompt='选择要移除的桌面应用 > '); [ -n \"$f\" ] && rm -f \"$f\" && echo \"✓ 已移除 $f\""
-        elif key == "remove.ai.claude":
-            cmd = "DEBIAN_FRONTEND=noninteractive apt-get remove -y claude-desktop && echo '✓ 已卸载 Claude Desktop'"
-        elif key == "remove.ai.chatgpt":
-            cmd = "DEBIAN_FRONTEND=noninteractive apt-get remove -y chatgpt && echo '✓ 已卸载 Codex / ChatGPT Desktop'"
-        elif key == "remove.ai.hermes":
-            cmd = "rm -rf /opt/hermes-desktop /usr/share/applications/hermes-desktop.desktop /usr/local/bin/hermes-desktop-launch && echo '✓ 已卸载 Hermes Desktop'"
-        elif key == "remove.ai.cc-switch":
-            cmd = "DEBIAN_FRONTEND=noninteractive apt-get remove -y cc-switch && echo '✓ 已卸载 CC Switch'"
-        elif key == "remove.ai.doubao-say":
-            cmd = "rm -rf /opt/doubao-say /usr/local/bin/doubao-say-launch /usr/local/bin/omarchy-voice-toggle /root/.local/share/applications/Doubao-Say.desktop && echo '✓ 已卸载 Doubao Say (豆包说)'"
-        else:
-            cmd = f"echo '正在检查移除项: {zh_label} ({key})'; f=$(ls /root/.local/share/applications/*.desktop 2>/dev/null | fzf --prompt='选择要移除的应用 > '); [ -n \"$f\" ] && rm -f \"$f\" && echo \"✓ 已移除 $f\""
-        run_in_terminal(f"移除 (Remove): {zh_label}", cmd)
-        return
-    if key.startswith("update."):
-        subprocess.Popen(
-            ["/usr/local/bin/omarchy-panel", "update"],
-            env={**wl_env(), "GDK_BACKEND": "wayland"},
-            start_new_session=True,
-        )
-        return
 
-    # 6. Learn / WebApps / Manual
-    if key == "learn.omarchy":
-        subprocess.Popen(["/usr/local/bin/omarchy-chromium", "--app=https://learn.omacom.io/2/the-omarchy-manual"], env=wl_env())
-        return
-    if action:
-        if "omarchy-launch-webapp" in action:
-            m = re.search(r"https?://[^\s'\"]+", action)
-            if m:
-                subprocess.Popen(["/usr/local/bin/omarchy-chromium", f"--app={m.group(0)}"], env=wl_env())
-                return
-        if "omarchy-launch-floating-terminal" in action or "xdg-terminal-exec" in action:
-            inner = action.replace("omarchy-launch-floating-terminal-with-presentation", "").replace("xdg-terminal-exec --app-id=org.omarchy.terminal", "").strip().strip("'").strip('"')
-            run_in_terminal(zh_label, inner)
-        elif "omarchy-launch-editor" in action:
-            target = action.replace("omarchy-launch-editor", "").strip().strip('"').strip("'")
-            subprocess.Popen(["alacritty", "-e", "nvim", os.path.expandvars(target)], env=wl_env())
-        else:
-            run_in_terminal(zh_label, action)
+def noble():
+    return sibling("omarchy-noble.py")
+
+
+def tools():
+    return sibling("omarchy-tools.py")
+
+
+def software_route(key):
+    if key.startswith(("install.ai.", "remove.ai.")):
+        return sibling("omarchy-software.py")["canonical"](key)
+    return key
+
+
+def bar_state(key):
+    """Return (visible, selected). Keep the original horizontal/vertical clock split."""
+    setting = theme_engine()["bar_setting"]
+    pos = setting("position") or "top"
+    value = key.rsplit(".", 1)[-1]
+    if value in ("hide", "show"):
+        return session_running("waybar") == (value == "hide"), False
+    if ".clock." in key:
+        vertical = pos in ("left", "right")
+        active = (setting("vertical-clock") or "stacked-time") if vertical else (setting("clock") or "sunday-24h")
+        return vertical == value.startswith("stacked-"), active == value
+    if "battery-percentage-" in key:
+        return (setting("battery-percentage") or "on") != value.split("-")[-1], False
+    if ".position." in key:
+        return True, value == pos
+    if ".background." in key:
+        return True, (setting("background") or "opaque") == value
+    return True, False
+
+
+CORE = {"apps", "appearance.font", "appearance.theme", "appearance.background", "setup.region.language",
+        "learn.keybindings", "system.about", "system.snapshots", "system.snapshots.restore", "update.omarchy"}
+
+
+def prepared_menu(menu):
+    # Extra Ubuntu targets are appended after the original siblings.
+    menu = dict(menu)
+    if "install.browser" in menu:
+        for key, item in browser_menu_entries([]):
+            menu.setdefault(key, item)
+    for parent in ("install.ai", "remove.ai"):
+        if parent in menu:
+            target = parent + ".desktop" if parent + ".desktop" in menu else parent
+            menu.setdefault(target + ".cc-switch", {"label":"CC Switch", "icon":"󰣆"})
+    extras = {"setup.network.status": ("Network status", "󰖩"),
+              "setup.region.edition.settings": ("Custom routes", "󰒍"),
+              "setup.default.browser.omarchy": ("Omarchy", "󰖟"),
+              "appearance.workspace-layout.default": ("Sway", "󱂬"),
+              "setup.monitor": ("Display", "󰍹"), "setup.bluetooth": ("Bluetooth", "󰂯")}
+    for key, (label, icon) in extras.items():
+        if key.rpartition(".")[0] in menu:
+            menu.setdefault(key, {"label":label, "icon":icon})
+    return menu
+
+
+def display_label(route, menu, zh, title=False):
+    local = {} if english() else zh.get(route, {})
+    item = menu.get(route, {})
+    fallback = tr("前往", "Go") if route == "root" else route
+    return ((local.get("title") if title else None) or local.get("label")
+            or (item.get("title") if title else None) or item.get("label") or fallback)
+
+
+def children_of(menu, route):
+    return [k for k in menu if (k.rpartition(".")[0] or "root") == route]
+
+
+class MenuModel:
+    """Sample capabilities lazily. The Android guest has no Arch command interpreter."""
+    def __init__(self, menu, zh):
+        self.menu, self.zh = prepared_menu(menu), zh
+        self.groups = {key.rpartition(".")[0] for key in self.menu}
+        self.extras = {}
+        for provider in (actions, tools):
+            try:
+                self.extras.update(provider()["routes"](english()))
+            except OSError as error:
+                # A denied optional device probe must not take down unrelated menus.
+                print(f"Menu capabilities: {error}", file=sys.stderr)
+        self.guest, self.checked = noble()["capabilities"](globals())
+        self.extras.update(self.guest)
+        self.software = None
+        self.usable = {}
+
+    def supported(self, key):
+        if key not in self.usable:
+            self.usable[key] = self.lookup(key)
+        return self.usable[key]
+
+    def lookup(self, key):
+        if key in self.groups and key not in CORE:
+            return any(self.supported(c) for c in children_of(self.menu, key))
+        if key in CORE or key in self.extras:
+            return True
+        if key.startswith("appearance.dock."):
+            try:
+                dock_choice(key)
+                return True
+            except ValueError:
+                return False
+        if key.startswith("appearance.top-bar."):
+            return key.rsplit(".", 1)[-1] in (
+                "hide", "show", "top", "bottom", "left", "right", "clear", "glassy", "opaque",
+                "battery-percentage-off", "battery-percentage-on", *theme_engine()["CLOCK_FORMATS"])
+
+        if key.startswith(("install.", "remove.")):
+            if self.software is None:
+                self.software = software_entries()
+            return software_route(key) in self.software
+        return False
+
+    def state(self, key):
+        if key.startswith("appearance.top-bar.") and key not in self.groups:
+            return bar_state(key)
+        if key.startswith("appearance.dock.") and key not in self.groups:
+            setting, choice = dock_choice(key)
+            return not (setting == "position" and occupied(choice)), sibling("omarchy-dock")["settings"]()[setting] == choice
+        if key in self.guest:
+            return True, key in self.checked
+        if key in self.extras:
+            return actions()["state"](key)
+        return True, False
+
+    def rows(self, route):
+        result = {}
+        for key in children_of(self.menu, route):
+            if not self.supported(key):
+                continue
+            visible, checked = self.state(key)
+            if not visible:
+                continue
+            item = self.menu[key]
+            label = self.extras.get(key) or (self.software or {}).get(software_route(key)) or display_label(key, self.menu, self.zh)
+            label = " ".join(label.splitlines())
+            if (key.startswith("install.") and self.software and key in self.software
+                    and sibling("omarchy-software.py")["catalog"]().get(key, {}).get("kind") in ("versions", "path")):
+                checked = True
+            row = f"{item.get('icon', '󰄾')}  {label}" + ("  ✓" if checked else "")
+            if row in result:
+                row += "  ·  " + key.rsplit(".", 1)[-1]
+            result[row] = (key, item, label)
+        return result
+
 
 def navigate_menu(route="root"):
-    if handle_special_route(route):
+    if route != "update" and handle_special_route(route):
         return
-    menu, zh = load_menu_data()
-
-    # Find direct children of `route`
-    children = []
-    if route == "root":
-        for k, v in menu.items():
-            if "." not in k:
-                children.append((k, v))
-        prompt = f"{zh.get('root', {}).get('label', '前往')} (Go)…"
-    else:
-        prefix = route + "."
-        for k, v in menu.items():
-            if k.startswith(prefix):
-                rem = k[len(prefix):]
-                if "." not in rem:
-                    children.append((k, v))
-        if route == "install.browser":
-            children = browser_menu_entries(children)
-            # Upstream translations must not hide the actual engine/package identity.
-            for key, item in children:
-                zh[key] = {"label": item["label"]}
-        for ai in ("install.ai", "remove.ai"):
-            desktop = ai + ".desktop"
-            cc_route = desktop if desktop in menu else ai
-            cc_key = cc_route + ".cc-switch"
-            if route == cc_route and cc_key not in menu:
-                children.insert(0, (cc_key, {"label": "CC Switch", "icon": "󰣆"}))
-        ztitle = zh.get(route, {}).get("title") or zh.get(route, {}).get("label") or menu.get(route, {}).get("label", route)
-        prompt = f"{ztitle}…"
-
-    if not children:
-        if route in menu:
-            zlabel = zh.get(route, {}).get("label", menu[route].get("label", route))
-            execute_item_action(route, menu[route], zlabel)
-        return
-
-    rows = []
-    row_map = {}
-    for k, v in children:
-        icon = v.get("icon", "󰄾")
-        en_label = v.get("label", k)
-        zh_label = zh.get(k, {}).get("label", en_label)
-        if zh_label != en_label:
-            disp = f"{icon}  {zh_label} ({en_label})"
-        else:
-            disp = f"{icon}  {zh_label}"
-        # Append checkmark if passwordless sudo is active
-        if k == "setup.security.passwordless-sudo" and os.path.exists("/etc/sudoers.d/omarchy-nopasswd"):
-            disp += "  ✓"
-        rows.append(disp)
-        row_map[disp] = (k, v, zh_label)
-
-    if route != "root":
-        back_row = "󰁍  返回上一级 (Back)"
-        rows.append(back_row)
-
-    ans = wofi_pick(prompt, rows, 370, min(480, 115 + len(rows) * 38))
-    if not ans:
-        return
-    if ans == "󰁍  返回上一级 (Back)":
-        parent = route.rsplit(".", 1)[0] if "." in route else "root"
-        navigate_menu(parent)
-        return
-    if ans in row_map:
-        ckey, citem, czh = row_map[ans]
-        if handle_special_route(ckey):
+    model = MenuModel(*load_menu_data())
+    if route not in model.menu and route != "root":
+        route = next((k for k, v in model.menu.items() if route in v.get("aliases", [])), route)
+    while True:
+        if route != "root" and (route not in model.groups or route in CORE):
+            item = model.menu.get(route, {})
+            execute_item_action(route, item, display_label(route, model.menu, model.zh))
             return
-        # Check if ckey has sub-items
-        has_sub = any(mk.startswith(ckey + ".") for mk in menu.keys())
-        if has_sub or ckey in ("install.ai.desktop", "remove.ai.desktop"):
-            navigate_menu(ckey)
+        entries = model.rows(route)
+        if not entries:
+            wofi_pick(display_label(route, model.menu, model.zh), [tr("当前没有可用项目", "No available entries")], 350, 160)
+            return
+        rows = list(entries)
+        back = "󰁍  " + tr("返回", "Back")
+        if route != "root":
+            rows.append(back)
+        width = 520 if route == "trigger.capture.screenrecord" else (440 if any(len(r) > 24 for r in rows) else 300)
+        title = model.extras.get(route) or display_label(route, model.menu, model.zh, title=True)
+        if route in ("update.hardware", "update.process", "update.config"):
+            title = display_label(route, model.menu, model.zh)
+        answer = wofi_pick(title.rstrip("….") + "…", rows, width, min(470, 86 + len(rows) * 38))
+        if answer == back and route != "root":
+            route = route.rpartition(".")[0] or "root"
+        elif answer in entries:
+            route, item, label = entries[answer]
+            if route not in model.groups or route in CORE:
+                execute_item_action(route, item, label)
+                return
         else:
-            execute_item_action(ckey, citem, czh)
+            return
 
 if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -446,6 +663,8 @@ if __name__ == "__main__":
             kill_wofi()
             sys.exit(0)
         show_app_grid()
+    elif arg == "update":
+        handle_special_route("update")
     elif arg == "style":
         navigate_menu("appearance")
     elif arg == "theme":
