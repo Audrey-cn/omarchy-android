@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 BIN = Path("/usr/local/bin")
 HOME = Path("/root")
@@ -139,10 +140,94 @@ def legacy_display():
     legacy_bar(target)
 
 
-def recover_legacy(script, mode):
-    """Keep the installed recovery's session checks, deadline and bridge handling."""
+def ipc(target, query):
+    command = ["swaymsg", "-s", target, "-r"]
+    if query.startswith("get_"):
+        command.append("-t")
+    return json.loads(subprocess.check_output(command + [query], timeout=1))
+
+
+def visible_x11(outputs):
+    return any(o.get("active") is True and o.get("name", "").startswith("X11-") for o in outputs)
+
+
+def empty_workspace_tree(tree, name):
+    # An output-less compositor can hide workspaces. Require a real workspace
+    # on the temporary output, then check tiling, floating and scratchpad nodes.
+    def empty(node):
+        return (node.get("type") in {"root", "output", "workspace"}
+                and not node.get("floating_nodes")
+                and all(empty(child) for child in node["nodes"]))
+    return (tree.get("type") == "root" and empty(tree)
+            and any(node.get("type") == "output" and node.get("name") == name
+                    and any(child.get("type") == "workspace" for child in node["nodes"])
+                    for node in tree["nodes"]))
+
+
+def prepare_display(session):
+    """A dead X11 backend can leave Sway IPC and the Wayland listener alive."""
+    previous = session()
+    if not previous:
+        return
+    target = previous[0]
+    for _ in range(2):
+        outputs = ipc(target, "get_outputs")
+        if visible_x11(outputs):
+            return
+        if outputs != []:
+            raise RuntimeError("Unexpected output, preserving desktop")
+        time.sleep(0.2)
+    if session() != previous:
+        raise RuntimeError("Display changed during recovery")
+    # Ask Sway to reattach before considering a restart. On a disconnected
+    # backend this can produce HEADLESS-1 instead, exposing hidden windows.
+    response = ipc(target, "create_output")
+    if not response or not all(row.get("success") for row in response):
+        raise RuntimeError("Cannot inspect disconnected desktop")
+    for _ in range(2):
+        time.sleep(0.25)
+        outputs = ipc(target, "get_outputs")
+        if visible_x11(outputs):
+            return
+        if (len(outputs) != 1 or outputs[0].get("active") is not True
+                or not outputs[0].get("name", "").startswith("HEADLESS-")
+                or not empty_workspace_tree(ipc(target, "get_tree"), outputs[0]["name"])):
+            raise RuntimeError("Desktop may contain open windows, preserving session")
+    if session() != previous:
+        raise RuntimeError("Refusing to replace a different desktop")
+    print("Disconnected X11 backend, restarting empty Sway desktop", flush=True)
+    subprocess.run(["swaymsg", "-s", target, "exit"], check=False, timeout=1)
+    for _ in range(15):
+        time.sleep(0.1)
+        if not session():
+            return
+    raise RuntimeError("Disconnected Sway did not exit")
+
+
+def recover_known(script, mode):
+    """Run inside the installed recovery's lock, session checks and deadline."""
     sys.path.insert(0, str(script.resolve().parent))
     entry = runpy.run_path(str(script))["main"]
+    scope = entry.__globals__
+    original = scope["recover"]
+
+    def recover(environment, deadline):
+        environment.setdefault("DISPLAY", ":0")
+        environment.setdefault("XDG_RUNTIME_DIR", "/tmp")
+
+        def session():
+            return scope["session"](environment)
+
+        prepare_display(session)
+        original(environment, deadline)
+        while time.monotonic() < deadline:
+            current = session()
+            if current and visible_x11(ipc(current[0], "get_outputs")):
+                return
+            time.sleep(0.2)
+        raise RuntimeError("No active X11 output after recovery")
+
+    scope["recover"] = recover
 
     class Commands:
         def __getattr__(self, name):
@@ -182,10 +267,10 @@ def main(mode, action):
         revision = digest(script)
         if acceptance and (revision != SPLIT_RECOVERY or not isolated_bridge(bridge)):
             raise SystemExit("Unverified acceptance recovery")
+        if revision in (LEGACY_RECOVERY, SPLIT_RECOVERY):
+            recover_known(script, mode)
         if protected:
             os.execl(script, str(script))
-        if revision in (LEGACY_RECOVERY, SPLIT_RECOVERY):
-            recover_legacy(script, mode)
     raise SystemExit("Unknown recovery program, use a cold start")
 
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_android_qa_regressions import ROOT, JAVA_ROOT
 from test_android_runtime_hardening import function
@@ -199,6 +199,52 @@ class AndroidDisplayTests(unittest.TestCase):
         self.assertEqual(self.launch.call_args.args[0][:3], ["swaymsg", "-s", target])
         self.assertEqual(self.spawn.call_args.kwargs["env"]["SWAYSOCK"], target)
 
+    def test_empty_output_is_not_a_desktop_and_hidden_windows_block_exit(self):
+        target = "/tmp/sway-ipc.0.142.sock"
+        active = [{"name": "X11-1", "active": True}]
+        virtual = [{"name": "HEADLESS-1", "active": True}]
+        def tree(children):
+            return {"type": "root", "nodes": [
+                {"type": "output", "name": "HEADLESS-1", "nodes": [
+                    {"type": "workspace", "nodes": children, "floating_nodes": []}]}]}
+        session = (target, "wayland-1")
+        for hidden in (True, False):
+            queries = []
+            replies = [[], [], [{"success": True}], virtual, tree([{"type":"con"}] if hidden else [])]
+            if not hidden:
+                replies.extend([virtual, tree([])])
+            def ipc(sock, query):
+                self.assertEqual(sock, target)
+                queries.append(query)
+                return replies.pop(0)
+            with patch.dict(self.module, ipc=ipc), patch("time.sleep"):
+                if hidden:
+                    with self.assertRaisesRegex(RuntimeError, "preserv"):
+                        self.module["prepare_display"](lambda: session)
+                    self.launch.assert_not_called()
+                else:
+                    self.module["prepare_display"](Mock(side_effect=[session, session, session, None]))
+                    self.assertEqual(self.launch.call_args.args[0], ["swaymsg", "-s", target, "exit"])
+            self.assertEqual(queries[:4], ["get_outputs","get_outputs","create_output","get_outputs"])
+        self.assertTrue(self.module["visible_x11"](active))
+        for bad in (virtual, [], [{"name":"X11-1","active":False}]):
+            self.assertFalse(self.module["visible_x11"](bad))
+
+    def test_recovery_preserves_healthy_and_ambiguous_sessions(self):
+        current = ("/tmp/sway-ipc.0.1.sock", "wayland-1")
+        active = [{"name": "X11-1", "active": True}]
+        with patch("time.sleep"):
+            for replies in ([active], [[], active], [[], [], [{"success": True}], active]):
+                with patch.dict(self.module, ipc=Mock(side_effect=replies)):
+                    self.module["prepare_display"](lambda: current)
+            with patch.dict(self.module, ipc=Mock(return_value=[])):
+                with self.assertRaises(RuntimeError):
+                    self.module["prepare_display"](Mock(side_effect=[current, ("other", "wayland-2")]))
+            with patch.dict(self.module, ipc=Mock(return_value=[{"name":"HEADLESS-1", "active":True}])):
+                with self.assertRaises(RuntimeError):
+                    self.module["prepare_display"](lambda: current)
+        self.launch.assert_not_called()
+
     def test_read_only_legacy_recovery_redirects_only_restore_and_keeps_timeout(self):
         self.engine.write_text("old")
         self.sway.write_text("edited")
@@ -206,6 +252,7 @@ class AndroidDisplayTests(unittest.TestCase):
         target = self.socket_path(2)
         (self.state / "background.png").write_bytes(b"image")
         self.recovery.write_text('''import subprocess
+def recover(env, deadline): pass
 def main():
     subprocess.run(["swaymsg", "reload"], check=True)
     subprocess.run(["/usr/local/bin/omarchy-theme-engine.py", "restore"],
@@ -247,6 +294,7 @@ def main():
                 with self.assertRaises(SystemExit):
                     self.main("acceptance", action)
             self.execl.assert_not_called()
+        self.recovery.write_text("# Future native recovery")
         with self.assertRaises(SystemExit):
             self.main("production", "recover")
         self.execl.assert_called_once_with(self.recovery, str(self.recovery))
