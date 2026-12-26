@@ -12,6 +12,7 @@ import tempfile
 BIN = Path("/usr/local/bin")
 HOME = Path("/root")
 RUNTIME = Path("/tmp")
+PROC = Path("/proc")
 FACTORY_SWAY = {
     "e4aa7c5f048879f11c2a5e8fdf05a456b86d952972334e3bc8446b9881436725",  # 6c8d51b
     "67fbc948c8e343d986d659c3fd3cc735d3226ae1ad4de2f74c1478739220bc5e",  # e550303
@@ -98,6 +99,25 @@ def legacy_bar(target):
                          stderr=log, start_new_session=True)
 
 
+def bridge_already_showing(target, image):
+    # X11 recovery keeps the original bridge alive. Its watchdog can restore
+    # this exact wallpaper between compositor startup and the theme command.
+    try:
+        match = runpy.run_path(str(BIN / "omarchy_session.py")).get("matching_processes")
+        if not match:
+            return False
+        for pid in match({"swaybg"}, dict(os.environ, SWAYSOCK=target)):
+            try:
+                argv = (PROC / str(pid) / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+            except OSError:
+                continue
+            if argv[1:] == [b"-i", os.fsencode(image), b"-m", b"fill"]:
+                return True
+    except (OSError, ImportError):
+        pass  # Earlier images do not ship the session helper.
+    return False
+
+
 def legacy_display():
     """Use Sway's own background process. Never inject a user path into Sway IPC."""
     target = sway_socket()
@@ -108,7 +128,8 @@ def legacy_display():
         bg = state / "background.png"
         if not bg.is_file():
             bg = Path((state / "background.path").read_text().rstrip("\n"))
-        if bg.is_absolute() and bg.resolve().is_relative_to(HOME) and bg.is_file():
+        if (bg.is_absolute() and bg.resolve().is_relative_to(HOME) and bg.is_file()
+                and not bridge_already_showing(target, bg)):
             alias = Path(tempfile.mkdtemp(prefix="omarchy-bg-", dir=RUNTIME)) / "image"
             alias.symlink_to(bg)
             subprocess.run(["swaymsg", "-s", target, "output * bg " + str(alias) + " fill"],

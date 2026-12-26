@@ -159,6 +159,28 @@ class AndroidDisplayTests(unittest.TestCase):
         self.spawn.assert_not_called()
         self.execl.assert_not_called()
 
+    def test_recovered_bridge_can_already_be_showing_the_cached_image(self):
+        self.engine.write_text("old")
+        image = self.state / "background.png"
+        image.write_bytes(b"cached")
+        target = self.socket_path()
+        proc = self.runtime / "proc/42"
+        proc.mkdir(parents=True)
+        self.module["PROC"] = proc.parent
+        (self.bin / "omarchy_session.py").write_text(
+            'def matching_processes(names, env):\n'
+            '    assert names == {"swaybg"} and env["SWAYSOCK"] == ' + repr(target) + '\n'
+            '    return [42]\n')
+        args = ["swaybg", "-i", str(image), "-m", "fill", ""]
+        (proc / "cmdline").write_bytes(b"\0".join(map(os.fsencode, args)))
+        self.main("production", "theme")
+        self.launch.assert_not_called()
+        self.spawn.assert_called_once()
+        # A blank process created by Sway itself still needs the output command.
+        (proc / "cmdline").write_bytes(b"swaybg\0")
+        self.main("production", "theme")
+        self.assertEqual(self.launch.call_args.args[0][:3], ["swaymsg", "-s", target])
+
     def test_multiple_live_sessions_need_an_explicit_target_for_both_bar_and_wallpaper(self):
         self.engine.write_text("old")
         (self.state / "background.png").write_bytes(b"image")
