@@ -12,7 +12,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y --no-install-recommends python3-venv python3-pip curl ca-certificates jq xz-utils \
+apt-get install -y --no-install-recommends python3-venv python3-pip curl ca-certificates jq xz-utils bzip2 \
   build-essential ninja-build pkg-config scdoc libexpat1-dev libffi-dev libevdev-dev libmtdev-dev \
   libwayland-dev wayland-protocols libpixman-1-dev libxkbcommon-dev libdrm-dev libinput-dev libudev-dev \
   libseat-dev libgbm-dev libxcb1-dev libxcb-composite0-dev libxcb-render-util0-dev libxcb-xfixes0-dev \
@@ -29,9 +29,10 @@ export LDFLAGS="-Wl,-rpath,$prefix/lib/aarch64-linux-gnu -Wl,-rpath,$prefix/lib"
 export PKG_CONFIG_PATH="$prefix/lib/aarch64-linux-gnu/pkgconfig:$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -c safe.directory="$(dirname "$repo")" -C "$repo" log -1 --format=%ct)}
 mkdir "$work/payload"
-while IFS=$'\t' read -r id version_upstream url archive digest; do
+while IFS=$'\t' read -r id version_upstream url archive digest bytes; do
   cd "$work"
   curl -fLsS --proto '=https' --retry 3 -o "$archive" "$url"
+  test "$(stat -c %s "$archive")" = "$bytes"
   echo "$digest  $archive" | sha256sum -c -
   tar -xf "$archive"
   cd "$id-$version_upstream"
@@ -54,6 +55,6 @@ while IFS=$'\t' read -r id version_upstream url archive digest; do
   doc="$work/payload/usr/share/doc/omarchy-graphics-runtime/$id"
   mkdir -p "$doc"
   find . -maxdepth 1 -type f \( -iname 'license*' -o -iname 'copying*' \) -exec cp -t "$doc" {} +
-done < <(jq -r '.sources[] | [.id,.version,.url,.archive,.sha256] | @tsv' "$repo/graphics-sources.json")
+done < <(jq -r '.sources[] | [.id,.version,.url,.archive,.sha256,.bytes] | @tsv' "$repo/graphics-sources.json")
 env -u LD_LIBRARY_PATH "$prefix/bin/sway" --version
 python3 "$repo/runtime-component.py" graphics "$work/payload" "$out" "$version"

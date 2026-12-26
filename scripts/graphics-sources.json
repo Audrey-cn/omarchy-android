@@ -22,10 +22,10 @@
     {
       "id": "libinput",
       "version": "1.26.2",
-      "url": "https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.26.2/libinput-1.26.2.tar.gz",
-      "archive": "libinput-1.26.2.tar.gz",
-      "sha256": "5c1c4150f217fea1db2d1fd88e2607b2f1928cfde65c34da65a9f24dcfd69464",
-      "bytes": 1032914
+      "url": "https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.26.2/libinput-1.26.2.tar.bz2",
+      "archive": "libinput-1.26.2.tar.bz2",
+      "sha256": "e2dbbf515905086dc3f8c8536d326e04012f5716b8b047bb3392a17b13ca78ec",
+      "bytes": 824312
     },
     {
       "id": "wlroots",
