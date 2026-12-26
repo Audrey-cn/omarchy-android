@@ -537,8 +537,11 @@ def send_command(path, command):
         client.settimeout(0.5)
         for attempt in range(11):
             try:
-                client.sendto(command.encode("ascii"), str(path) + ".events")
-                return True
+                # Android PRoot translates the Unix path at connect(), but
+                # sendto() with a pathname can return ENOENT for the same socket.
+                client.connect(str(path) + ".events")
+                data = command.encode("ascii")
+                return client.send(data) == len(data)
             except (FileNotFoundError, ConnectionRefusedError):
                 # First boot can still be between publishing the PID and bind().
                 if attempt < 10:

@@ -7,10 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from test_desktop_polish import load
+from test_download_route_ui import Widget, load_panel
 
 BIN = Path(__file__).resolve().parents[1] / "core/bin"
 
@@ -266,6 +268,94 @@ class DesktopPreferences(unittest.TestCase):
             grid.launch_app(dict(app, terminal=True))
             self.assertEqual(launch.call_args.args[0], ["foot", "-e", "demo"])
         self.assertEqual(launch.call_args.kwargs["env"]["LANG"], "en_US.UTF-8")
+
+    def test_grid_localizes_tooltips_and_combines_search_with_multi_category_filters(self):
+        grid = load("preference_grid_categories", "core/bin/omarchy-app-grid")
+        grid.DESKTOP_DIRS = [str(self.root)]
+        grid.desktop_theme = lambda: vars(self.engine)
+        (self.root / "studio.desktop").write_text(
+            "[Desktop Entry]\nName=Studio\nName[zh_CN]=工作室\nName[en]=My Studio\n"
+            "Comment=Mix audio\nComment[zh]=编辑音频\nKeywords[zh_CN]=声音;录音;\n"
+            "Categories=Video;AudioVideo;Development;X-Test;\nExec=studio --open %f\n"
+        )
+        chinese = grid.load_desktop_apps()[0]
+        self.assertEqual(chinese["tooltip"], "工作室\n编辑音频\n开发工具 · 影音")
+        self.assertIn("studio", chinese["search"])
+        self.engine.save_desktop_language("en")
+        app = grid.load_desktop_apps()[0]
+        self.assertEqual(app["tooltip"], "My Studio\nMix audio\nDevelopment · Audio and video")
+        self.assertEqual(app["exec"], "studio --open %f")
+        self.assertEqual(app["categories"], ["Development", "AudioVideo"])
+        self.assertEqual(grid.entry_metadata({"Name": "Hi"}, "id", "en")["categories"], ["Other"])
+        window = grid.OmarchyAppGrid.__new__(grid.OmarchyAppGrid)
+        window.category, window.search, window.flow, window.empty = Mock(), Mock(), Mock(), Mock()
+        child = SimpleNamespace(app_data=app)
+        window.flow.get_children.return_value = window.flow.get_selected_children.return_value = [child]
+        for key, query in (("all", "工作室"), ("Development", "录音"), ("AudioVideo", " MIX AUDIO ")):
+            window.category.get_active_id.return_value = key
+            window.search.get_text.return_value = query
+            self.assertTrue(window.filter_func(child))
+        window.category.get_active_id.return_value = "Office"
+        window.on_search_changed(None)
+        window.flow.unselect_all.assert_called_once()
+        window.empty.set_visible.assert_called_with(True)
+        window._launch_and_quit = Mock()
+        window.on_activate_selected(None)
+        window._launch_and_quit.assert_not_called()
+
+    def test_english_update_panel_keeps_android_confirmation_and_mirror_keys(self):
+        panel = load_panel()
+        panel.UI_LANGUAGE = "en"
+        panel.DOWNLOAD_MIRROR_CFG = str(self.prefs / "download-mirror.json")
+        window = panel.OmarchyPanel.__new__(panel.OmarchyPanel)
+        window.box = Widget()
+        window._load_update_rows = lambda: {
+            "desktop": {"state": "available", "installed_version": "1.0.36", "available_version": "1.0.37"},
+            "apt": {"state": "available", "detail": "one"},
+        }
+        request = Mock(return_value=True)
+        with patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app"), \
+                patch.object(panel, "detect_ubuntu_mirror", return_value="official"), \
+                patch.object(panel, "launch_bg") as launch, \
+                patch.object(panel.runpy, "run_path", return_value={"request_android_maintenance": request}):
+            window.build_update()
+            self.assertEqual(window.upd_desk_title.label, "Omarchy Desktop  v1.0.36")
+            self.assertEqual(window.upd_desk_status.label, "Update to v1.0.37")
+            self.assertEqual(window.upd_apt_status.label, "1 update")
+            self.assertEqual(window.upd_apt_btn.label, "Back up and upgrade")
+            self.assertFalse(window.upd_all_btn.visible)
+            self.assertIn("full backup", window.upd_apt_hint.label)
+            window.upd_apt_btn.signals["clicked"](window.upd_apt_btn)
+            request.assert_called_once_with()
+            self.assertIn("System backup and rollback", window.upd_apt_hint.label)
+            launch.assert_not_called()
+            self.assertEqual(window._ubuntu_mirror_buttons["tuna"].label, "Tsinghua")
+            button = window._download_route_buttons["accel"]
+            self.assertEqual(button.label, "China mirror")
+            button.signals["clicked"](button)
+            self.assertEqual(panel.load_download_mirror()["mode"], "accel")
+            window._render_update_state({"desktop": {"state": "failed", "detail": "原始信息"}})
+            self.assertEqual(window.upd_desk_status.label, "Check failed")
+            self.assertEqual(window.upd_desk_failure.label, "原始信息")
+
+    def test_panel_translates_controls_without_changing_device_data_or_actions(self):
+        panel = load_panel()
+        window = panel.OmarchyPanel.__new__(panel.OmarchyPanel)
+        for language, title in (("zh-CN", "网络状态 (Network)"), ("en", "Network")):
+            panel.UI_LANGUAGE = language
+            window.box = Widget()
+            with patch.object(panel, "load_host_status", return_value={"wifi_ssid": "已连接"}), \
+                    patch.object(panel, "get_iface_ip", return_value="10.0.0.20"), \
+                    patch.object(panel.os, "listdir", return_value=[]), patch.object(panel, "sh", return_value="OK"), \
+                    patch.object(panel.Gtk, "main_quit", create=True), patch.object(panel, "send_host_action") as send:
+                window.build_network()
+                labels = [w.label for w in window.box.children]
+                self.assertEqual(labels[0], "󰖩  " + title)
+                self.assertIn("Wi-Fi: 已连接", labels)
+                self.assertTrue(any("127.0.0.1:18888" in text for text in labels))
+                button = window.box.children[-2]
+                button.signals["clicked"](button)
+                send.assert_called_once_with("wifi_settings")
 
     def test_restore_hooks_require_successful_sway_and_installed_executables(self):
         e = self.engine

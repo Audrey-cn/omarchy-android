@@ -142,6 +142,16 @@ class DockPreferences(unittest.TestCase):
         with patch.object(Path, "is_file", return_value=False):
             self.assertEqual(dock.launch_command(terminal), ("alacritty",))
 
+    def test_proot_resolves_the_unix_path_before_sending(self):
+        with patch.object(dock.socket, "socket") as create:
+            client = create.return_value.__enter__.return_value
+            client.sendto.side_effect = FileNotFoundError("PRoot cannot map this sendto address")
+            client.send.return_value = 7
+            self.assertTrue(dock.send_command(Path(dock.PIDFILE), "refresh"))
+            client.connect.assert_called_once_with(dock.PIDFILE + ".events")
+            client.send.assert_called_once_with(b"refresh")
+            client.sendto.assert_not_called()
+
     def test_exactly_one_listener_queues_toggle_and_refresh(self):
         import subprocess
         import sys
