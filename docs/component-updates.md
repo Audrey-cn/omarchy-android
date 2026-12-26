@@ -11,6 +11,26 @@ omarchy-component-update install desktop
 omarchy-component-update inventory --json
 ```
 
+## 24.04 已有用户升级与回退
+
+保留原容器，关闭运行的桌面和应用，先做可恢复的离线备份。完整备份需要覆盖 Ubuntu 文件树、用户目录和运行环境，单独导出个人文件无法还原 APT 状态。不要将初装镜像解压到现有容器上。独立 Termux 环境见 [Termux 安装与保留旧容器](termux-proot.md)。
+
+本地候选包尚未上线。验收时使用与候选一起提供的独立更新器，避免旧版菜单安装后触发配置重写。先从独立的构建记录核对更新器和目录清单的 SHA-256。将整个候选目录复制到 Ubuntu 内，从该目录运行以下命令。运行时标识要求见下一节。
+
+```sh
+(
+  set -eu
+  echo "${VERIFIED_UPDATER_SHA256:?}  omarchy-component-update" | sha256sum -c -
+  echo "${VERIFIED_CATALOG_SHA256:?}  desktop-component.json" | sha256sum -c -
+  sha256sum -c SHA256SUMS
+  python3 ./omarchy-component-update install desktop --candidate-dir "$PWD" \
+    --catalog-sha256 "$VERIFIED_CATALOG_SHA256"
+  omarchy-component-update status --json
+)
+```
+
+遇到本地改动、异常文件、缺失回退包或未完成的事务，请保留现场。最近一次桌面升级可从同一目录运行 `python3 ./omarchy-component-update recover`，然后核对版本、个人配置和文件。桌面检查通过后再通过「更新与维护」单独升级 APT，确认计划和剩余空间后再继续。APT 更新保留本地修改的 dpkg 配置，拒绝移除包，但第三方安装脚本仍可能更改系统文件。**桌面恢复不回退 APT、独立运行时或用户文件。**
+
 ## 旧镜像首次接入
 
 以下示例固定使用 [desktop-v1.0.30](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.30)。在 Ubuntu guest 内下载同一版本的更新器并核对 SHA-256。仅在下载和校验都成功时才会执行安装。

@@ -51,6 +51,8 @@ class ApplyDesktopTests(unittest.TestCase):
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(output),
         ):
+            for name in ("omarchy-theme-engine.py", "omarchy-deck-bridge.py"):
+                (Path(temp) / name).touch()
             if fail_install:
                 install.side_effect = [None, subprocess.CalledProcessError(12, "fixture")]
             status = apply()
@@ -72,7 +74,8 @@ class ApplyDesktopTests(unittest.TestCase):
         self.assertIn("已是最新", text)
 
     def test_successful_install_requires_fresh_component_receipts(self):
-        self.assertEqual(self.apply({"desktop": "available", "graphics": "available"})[0], 0)
+        rc, _, installs = self.apply({"desktop": "available", "graphics": "available"})
+        self.assertEqual((rc, installs), (0, 2))  # no theme rewrite or session restart
         for state in ("failed", "available", "incompatible"):
             with self.subTest(state=state):
                 rc, text, calls = self.apply({"graphics": "available"}, {"graphics": state})
@@ -431,6 +434,26 @@ class UpdateSourcesTests(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["class"], "has-updates")
         self.assertEqual(payload["text"], "󰚰")
+
+    def test_failed_desktop_stops_combined_upgrade(self):
+        apply = updates["apply_target"]
+        apt = Mock()
+        with patch.dict(apply.__globals__, apply_desktop=lambda: 1, apt_upgrade=apt):
+            self.assertEqual(apply("all"), 1)
+        apt.assert_not_called()
+
+    def test_system_upgrade_preserves_conffiles_and_user_confirmation(self):
+        upgrade = updates["apt_upgrade"]
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.dict(upgrade.__globals__, CACHE=Path(directory) / "cache.json",
+                         cached=dict, apt=lambda: updates["record"]("APT", "available")),
+              patch("subprocess.run") as process, contextlib.redirect_stdout(io.StringIO())):
+            upgrade()
+        args = process.call_args.args[0]
+        self.assertIn("--no-remove", args)
+        self.assertIn("Dpkg::Options::=--force-confold", args)
+        self.assertNotIn("-y", args)
+        self.assertEqual(args[-1], "upgrade")
 
     def test_apt_failure_stops_upgrade(self):
         menu = updates["menu"]

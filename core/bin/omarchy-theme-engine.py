@@ -6,10 +6,13 @@ Reads official themes from /root/.local/share/omarchy/themes/<theme>/colors.toml
 and optional backgrounds/*, renders a default wallpaper, updates Waybar, Wofi, Fuzzel, Mako,
 Alacritty, and Sway, and hot-reloads the live Wayland desktop!
 """
+import fcntl
 import os
+from os.path import islink
 from pathlib import Path
 import sys
 import glob
+import hashlib
 import json
 import re
 import struct
@@ -20,8 +23,14 @@ import zlib
 OMARCHY_PATH = "/root/.local/share/omarchy"
 STATE_DIR = "/root/.local/state/omarchy/current"
 DESKTOP_DEFAULTS = "/usr/lib/omarchy-android/desktop/defaults"
+USER_BACKGROUNDS = "/root/.config/omarchy/backgrounds"
 WALLPAPER_STORE = "/root/.local/share/omarchy/theme-backgrounds"
 THEME_DIR = f"{STATE_DIR}/theme"
+CONFIG_DIR = "/root/.config"
+RUNTIME_SWAY = "/tmp/omarchy-sway.conf"
+# The initial media and external Termux installer seed this exact Sway file
+# before the first restore, including on installations without a desktop DEB.
+FACTORY_SWAY = "e4aa7c5f048879f11c2a5e8fdf05a456b86d952972334e3bc8446b9881436725"
 
 def load_bar_inset(path="/root/.config/omarchy/bar-inset"):
     try:
@@ -91,12 +100,45 @@ def restore_theme():
     return apply_theme(*saved_selection())
 
 def wallpapers(theme_name):
-    directories = (f"/root/.config/omarchy/backgrounds/{theme_name}",
+    """List selectable stills in source order. Personal files override namesakes."""
+    directories = (f"{USER_BACKGROUNDS}/{theme_name}",
                    f"{OMARCHY_PATH}/themes/{theme_name}/backgrounds",
                    f"{WALLPAPER_STORE}/{theme_name}",
                    f"{DESKTOP_DEFAULTS}/backgrounds/{theme_name}")
-    return [path for directory in directories for path in sorted(glob.glob(f"{directory}/*"))
-            if Path(path).is_file() and path.lower().endswith((".webp", ".png", ".jpg", ".jpeg"))]
+    images = {}
+    for directory in directories:
+        for path in sorted(glob.glob(f"{glob.escape(directory)}/*")):
+            name = os.path.basename(path)
+            if name in images or not name.lower().endswith((".webp", ".png", ".jpg", ".jpeg")):
+                continue
+            if has_wallpaper(path):
+                images[name] = path
+    return list(images.values())
+
+def theme_preview(theme_name, selected=None):
+    """Preview a theme without downloading anything or changing the selection."""
+    if selected:
+        if has_wallpaper(selected):
+            return selected
+        cached = f"{STATE_DIR}/background.png"
+        if has_wallpaper(cached) and cache_matches_selection(read_state("background.meta"), selected):
+            return cached
+    images = wallpapers(theme_name)
+    if images:
+        return images[0]
+    # An upstream screenshot is suitable for a theme card, never as a wallpaper.
+    preview = f"{OMARCHY_PATH}/themes/{theme_name}/preview.png"
+    return preview if has_wallpaper(preview) else None
+
+def next_wallpaper(theme_name, current):
+    images = wallpapers(theme_name)
+    if not images:
+        return None
+    # A downloaded copy may now stand in for an identical bundled filename.
+    names = [os.path.basename(image) for image in images]
+    name = os.path.basename(current or "")
+    index = names.index(name) + 1 if name in names else 0
+    return images[index % len(images)]
 
 def default_wallpaper(colors):
     """Render the 15×15 Omarchy mark (upstream icon.png) without a display or downloads."""
@@ -137,7 +179,14 @@ def default_wallpaper(colors):
 
 def has_wallpaper(path):
     image = Path(path)
-    return image.is_file() and image.stat().st_size > 0
+    try:
+        return image.is_file() and image.stat().st_size > 0
+    except OSError:
+        return False
+
+def cache_matches_selection(meta, selected):
+    # Old installations may have cached the chosen image before metadata existed.
+    return not meta or meta.startswith(f"{selected}:")
 
 def wallpaper_colors(palette):
     def rgb(key, default):
@@ -155,6 +204,7 @@ def fetch_theme_wallpapers(theme_name):
     try:
         subprocess.Popen(
             [sys.executable, str(fetcher), "ensure", theme_name, "--reapply"],
+            env={**os.environ, "OMARCHY_EXPECTED_BACKGROUND": read_state("background.meta")},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, close_fds=True,
         )
@@ -169,9 +219,9 @@ def prepare_wallpaper(theme_name, bg_file, palette):
     cached = read_state("background.meta")
     available = has_wallpaper(out_png)
     keep_existing = available and not cached.startswith("generated:")
-    if bg_file and Path(bg_file).is_file():
+    if bg_file and has_wallpaper(bg_file):
         chosen = bg_file
-    elif bg_file and keep_existing and (not cached or cached.startswith(f"{bg_file}:")):
+    elif bg_file and keep_existing and cache_matches_selection(cached, bg_file):
         # Keep an offline selection, but not an unrelated cache from a previous theme.
         return str(out_png)
     else:
@@ -236,19 +286,10 @@ def render_keybindings(mode, exec_term, exec_apps, exec_menu, exec_keys):
         lines.append("bindsym $alt+Tab focus right")
     return "\n".join(lines) + "\n"
 
-def apply_theme(theme_name, bg_file=None):
+def render_configs(theme_name):
+    """Render without touching live files. Old releases had no generation receipt."""
     tpath = f"{OMARCHY_PATH}/themes/{theme_name}"
-    if not os.path.isdir(tpath):
-        print(f"Theme {theme_name} not found")
-        return False
-    os.makedirs(THEME_DIR, exist_ok=True)
-    os.makedirs("/root/.config/waybar", exist_ok=True)
-    os.makedirs("/root/.config/wofi", exist_ok=True)
-    os.makedirs("/root/.config/fuzzel", exist_ok=True)
-    os.makedirs("/root/.config/mako", exist_ok=True)
-    os.makedirs("/root/.config/sway", exist_ok=True)
-    os.makedirs("/root/.config/omarchy/current/theme", exist_ok=True)
-
+    configs = {}
     colors = parse_toml(f"{tpath}/colors.toml")
     bg = colors.get("background", "#1a1b26")
     fg = colors.get("foreground", "#a9b1d6")
@@ -261,13 +302,9 @@ def apply_theme(theme_name, bg_file=None):
     # One published palette is consumed by both the GTK panel and app grid.
     palette = {**colors, "background": bg, "foreground": fg, "accent": accent,
                **{f"color{i}": value for i, value in enumerate(c)}}
-    for palette_path in (f"{THEME_DIR}/colors.toml", "/root/.config/omarchy/current/theme/colors.toml"):
-        with open(palette_path, "w", encoding="utf-8") as stream:
-            for key, value in palette.items():
-                stream.write(f"{key} = {json.dumps(value)}\n")
-
-    with open(f"{STATE_DIR}/theme.name", "w") as f:
-        f.write(theme_name)
+    palette_text = "".join(f"{key} = {json.dumps(value)}\n" for key, value in palette.items())
+    configs[f"{THEME_DIR}/colors.toml"] = palette_text
+    configs[f"{CONFIG_DIR}/omarchy/current/theme/colors.toml"] = palette_text
 
     # 1. Alacritty Theme
     alacritty_theme = f"""[colors.primary]
@@ -302,10 +339,7 @@ magenta = "{c[13]}"
 cyan    = "{c[14]}"
 white   = "{c[15]}"
 """
-    with open(f"{THEME_DIR}/alacritty.toml", "w") as f:
-        f.write(alacritty_theme)
-    if os.path.exists("/root/.config/alacritty/alacritty.toml"):
-        os.utime("/root/.config/alacritty/alacritty.toml", None)
+    configs[f"{THEME_DIR}/alacritty.toml"] = alacritty_theme
 
     # 2. Official Omarchy Waybar Config (1:1 match with official config/omarchy/shell.json)
     waybar_config = {
@@ -466,8 +500,7 @@ white   = "{c[15]}"
             "on-click": "GDK_BACKEND=wayland /usr/local/bin/omarchy-panel power"
         }
     }
-    with open("/root/.config/waybar/config.jsonc", "w") as f:
-        json.dump(waybar_config, f, indent=2, ensure_ascii=False)
+    configs[f"{CONFIG_DIR}/waybar/config.jsonc"] = json.dumps(waybar_config, indent=2, ensure_ascii=False)
 
     bar_inset = load_bar_inset()
 
@@ -585,8 +618,7 @@ tooltip {{
   border: 1px solid @accent;
 }}
 """
-    with open("/root/.config/waybar/style.css", "w") as f:
-        f.write(waybar_css)
+    configs[f"{CONFIG_DIR}/waybar/style.css"] = waybar_css
 
     # 3. Native Wayland Wofi CSS (Matches Official Omarchy Menu.qml dark card + crisp accent bar!)
     wofi_css = f"""window {{
@@ -654,13 +686,11 @@ tooltip {{
     font-weight: bold;
 }}
 """
-    with open("/root/.config/wofi/style.css", "w") as f:
-        f.write(wofi_css)
+    configs[f"{CONFIG_DIR}/wofi/style.css"] = wofi_css
 
     # 3b. Native Wayland Wofi 3-Column App Grid CSS
     grid_css = wofi_css.replace("padding: 7px 10px;", "padding: 12px 14px; margin: 4px;")
-    with open("/root/.config/wofi/grid.css", "w") as f:
-        f.write(grid_css)
+    configs[f"{CONFIG_DIR}/wofi/grid.css"] = grid_css
 
     # 4. Native Wayland Mako Notification Config
     mako_cfg = f"""font=JetBrainsMono Nerd Font 11
@@ -673,8 +703,7 @@ padding=12
 margin=10
 default-timeout=4000
 """
-    with open("/root/.config/mako/config", "w") as f:
-        f.write(mako_cfg)
+    configs[f"{CONFIG_DIR}/mako/config"] = mako_cfg
 
     # 5. Update Sway Wayland Compositor Config (Matches Omarchy looknfeel.conf & tiling-v2.conf)
     saved_scale = "1.5"
@@ -742,10 +771,79 @@ floating_modifier $mod normal
 
 # Official Omarchy Keybindings
 {keybindings}"""
-    with open("/root/.config/sway/config", "w") as f:
-        f.write(sway_cfg)
-    with open("/tmp/omarchy-sway.conf", "w") as f:
-        f.write(sway_cfg)
+    configs[f"{CONFIG_DIR}/sway/config"] = sway_cfg
+    configs[RUNTIME_SWAY] = sway_cfg
+    return palette, configs
+
+
+def publish_configs(configs, previous):
+    """Adopt exact factory output only. Leave unknown and edited files alone."""
+    receipt = Path(STATE_DIR) / "theme-files.json"
+    try:
+        hashes = json.loads(receipt.read_text(encoding="utf-8"))
+        if not isinstance(hashes, dict):
+            hashes = {}
+    except (OSError, ValueError):
+        hashes = {}
+    for name, text in configs.items():
+        path = Path(name)
+        # A user's dotfiles may be links into a separate checkout. Do not
+        # follow those links or even create directories inside them.
+        if islink(path) or any(islink(p) for p in path.parents
+                               if p.is_relative_to(CONFIG_DIR) or p.is_relative_to(STATE_DIR)):
+            continue
+        data = text.encode("utf-8")
+        expected = hashlib.sha256(data).hexdigest()
+        try:
+            with open(name, "rb") as current:
+                old = current.read()
+                target = Path(current.name)
+        except FileNotFoundError:
+            os.makedirs(str(path.parent), exist_ok=True)
+            with open(name, "xb") as new:
+                new.write(data)
+        else:
+            if old != data:
+                actual = hashlib.sha256(old).hexdigest()
+                factory = name == f"{CONFIG_DIR}/sway/config" and actual == FACTORY_SWAY
+                if (not factory and hashes.get(name) != actual
+                        and old != previous[name].encode("utf-8")):
+                    print(f"Preserved local configuration: {name}", file=sys.stderr)
+                    continue
+                mode = target.stat().st_mode & 0o777
+                with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as out:
+                    tmp = Path(out.name)
+                    try:
+                        out.write(data)
+                        out.close()
+                        tmp.chmod(mode)
+                        if target.is_symlink() or target.read_bytes() != old:
+                            print(f"Preserved concurrent edit: {name}", file=sys.stderr)
+                            continue
+                        tmp.replace(target)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+        hashes[name] = expected
+    with tempfile.TemporaryDirectory(dir=STATE_DIR) as stage:
+        staged = Path(stage) / "theme-files.json"
+        staged.write_text(json.dumps(hashes, sort_keys=True), encoding="utf-8")
+        staged.replace(receipt)
+
+
+def apply_theme(theme_name, bg_file=None):
+    if not os.path.isdir(f"{OMARCHY_PATH}/themes/{theme_name}"):
+        print(f"Theme {theme_name} not found")
+        return False
+    os.makedirs(STATE_DIR, exist_ok=True)
+    palette, configs = render_configs(theme_name)
+    old_theme, _ = saved_selection()
+    previous = configs if old_theme == theme_name else render_configs(old_theme)[1]
+    publish_configs(configs, previous)
+    with open(f"{STATE_DIR}/theme.name", "w") as f:
+        f.write(theme_name)
+    terminal = f"{CONFIG_DIR}/alacritty/alacritty.toml"
+    if os.path.exists(terminal) and not islink(terminal):
+        os.utime(terminal, None)
 
     # 6. Wallpaper
     out_png = prepare_wallpaper(theme_name, bg_file, palette)
@@ -755,6 +853,23 @@ floating_modifier $mod normal
     subprocess.run(["swaymsg", "reload"], check=True, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    show_wallpaper(out_png, env)
+
+    # Restart Official Waybar & reload Mako on Wayland (detached from caller PTY)
+    subprocess.run(["/usr/local/bin/omarchy_session.py", "mako", "reload"], env=env, check=False)
+    subprocess.Popen(
+        ["/usr/local/bin/launch-waybar"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+    return True
+
+
+def show_wallpaper(out_png, env):
     # Restart swaybg detached from any terminal/PTY, overlapping new and old to avoid black flash.
     sys.dont_write_bytecode = True
     import omarchy_session
@@ -783,17 +898,18 @@ floating_modifier $mod normal
                         except OSError:
                             pass
 
-    # Restart Official Waybar & reload Mako on Wayland (detached from caller PTY)
-    subprocess.run(["/usr/local/bin/omarchy_session.py", "mako", "reload"], env=env, check=False)
-    subprocess.Popen(
-        ["/usr/local/bin/launch-waybar"],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        close_fds=True,
-    )
+def refresh_downloaded_wallpaper(theme_name):
+    """A late download may replace our placeholder, never a newer selection."""
+    meta = read_state("background.meta")
+    if (read_state("theme.name") != theme_name or
+            (not meta.startswith("generated:") and meta != os.environ.get("OMARCHY_EXPECTED_BACKGROUND"))):
+        return True
+    available = wallpapers(theme_name)
+    if not available:
+        return False
+    palette = parse_toml(f"{OMARCHY_PATH}/themes/{theme_name}/colors.toml")
+    image = prepare_wallpaper(theme_name, available[0], palette)
+    show_wallpaper(image, wl_env())
     return True
 
 
@@ -825,10 +941,18 @@ if __name__ == "__main__":
         print("Available themes:", ", ".join(list_themes()))
         sys.exit(0)
     cmd = sys.argv[1]
+    if cmd in {"set", "restore", "ensure-bg", "next-bg"}:
+        # An asynchronous download can finish while a new selection is being
+        # rendered. Serialize command-line writers through the end of activation.
+        os.makedirs(STATE_DIR, exist_ok=True)
+        lock = open(f"{STATE_DIR}/theme.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
     if cmd == "list":
         for t in list_themes():
             print(t)
     elif cmd == "set" and len(sys.argv) >= 3:
+        if os.environ.get("OMARCHY_WALLPAPER_REFRESH") == "1":
+            sys.exit(0 if refresh_downloaded_wallpaper(sys.argv[2]) else 1)
         bg = sys.argv[3] if len(sys.argv) >= 4 else None
         sys.exit(0 if apply_theme(sys.argv[2], bg) else 1)
     elif cmd == "restore":
@@ -837,7 +961,6 @@ if __name__ == "__main__":
         sys.exit(0 if ensure_bg() else 1)
     elif cmd == "next-bg":
         tname, cur = saved_selection()
-        bgs = wallpapers(tname)
-        if bgs:
-            idx = (bgs.index(cur) + 1) % len(bgs) if cur in bgs else 0
-            apply_theme(tname, bgs[idx])
+        bg = next_wallpaper(tname, cur)
+        if bg:
+            apply_theme(tname, bg)

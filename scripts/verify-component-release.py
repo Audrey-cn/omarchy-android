@@ -296,6 +296,7 @@ def verify_component(directory, kind, version, source_sha):
     )
     return {
         "kind": kind,
+        "version": version,
         "package": package,
         "architecture": arch,
         "privatePrefixes": prefixes,
@@ -305,8 +306,10 @@ def verify_component(directory, kind, version, source_sha):
     }
 
 
-def verify_release(directory, version, source_sha, kinds=COMPONENTS):
+def verify_release(directory, version, source_sha, kinds=COMPONENTS, runtime_version=None):
     require(re.fullmatch(VERSION, version), "expected a release version like 1.0.0")
+    if runtime_version is not None:
+        require(re.fullmatch(VERSION, runtime_version), "invalid runtime version")
     require(re.fullmatch(r"[0-9a-f]{40}", source_sha), "expected the full lowercase source commit SHA")
     directory = directory.resolve()
     selected = set(kinds)
@@ -314,7 +317,8 @@ def verify_release(directory, version, source_sha, kinds=COMPONENTS):
     components = []
     for kind in (kind for kind in COMPONENTS if kind in selected):
         try:
-            components.append(verify_component(directory, kind, version, source_sha))
+            expected = version if kind == "desktop" else runtime_version or version
+            components.append(verify_component(directory, kind, expected, source_sha))
         except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
             raise ValueError(f"{kind}: {exc}") from exc
     files = {name: value for component in components for name, value in component["sha256"].items()}
@@ -346,18 +350,24 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--runtime-version", help="Runtime version when independent of the desktop")
     parser.add_argument("--component", action="append", choices=COMPONENTS,
                         help="Verify a selected component (repeatable, defaults to all components)")
     parser.add_argument("--write-evidence", action="store_true")
     args = parser.parse_args()
     try:
-        evidence = verify_release(args.directory, args.version, args.source_sha, args.component or COMPONENTS)
+        evidence = verify_release(args.directory, args.version, args.source_sha, args.component or COMPONENTS,
+                                  args.runtime_version)
         if args.write_evidence:
             write_evidence(args.directory, evidence)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     names = ", ".join(component["kind"] for component in evidence["components"])
-    print(f"Verified {names} {args.version} from {args.source_sha}")
+    if args.runtime_version:
+        names = ", ".join(f"{c['kind']} {c['version']}" for c in evidence["components"])
+        print(f"Verified {names} from {args.source_sha}")
+    else:
+        print(f"Verified {names} {args.version} from {args.source_sha}")
 
 
 if __name__ == "__main__":

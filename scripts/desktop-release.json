@@ -1,0 +1,4 @@
+{
+  "version": "1.0.36",
+  "changes": "Show offline, downloaded and personal wallpapers in the picker. Verify cached files and protect local changes during desktop upgrades and recovery."
+}

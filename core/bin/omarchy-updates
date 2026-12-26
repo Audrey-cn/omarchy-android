@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -617,7 +616,12 @@ def apt_upgrade():
                 rows[name]["detail"] = "软件包操作已开始，需要重新检查"
         save(rows)
         try:
-            subprocess.run(["apt-get", "upgrade"], check=True)
+            # Keep APT's interactive confirmation. Never remove packages or
+            # replace locally modified conffiles as part of a desktop update.
+            subprocess.run(
+                ["apt-get", "--no-remove", "--no-install-recommends",
+                 "-o", "Dpkg::Options::=--force-confold", "upgrade"], check=True
+            )
         except (OSError, subprocess.SubprocessError) as error:
             rows["apt"] = record("APT · 当前配置的软件源", "failed", detail=str(error))
             save(rows)
@@ -669,30 +673,15 @@ def apply_desktop():
             return 1
         updated = True
 
-    if updated:
-        theme_engine = BIN / "omarchy-theme-engine.py"
-        if theme_engine.exists():
-            print("▶ 正在重载桌面配置与顶栏...")
-            subprocess.run([str(theme_engine), "restore"], check=False)
-        deck_bridge = BIN / "omarchy-deck-bridge.py"
-        if deck_bridge.exists():
-            subprocess.run(["pkill", "-f", "omarchy-deck-bridge.py"], check=False)
-            time.sleep(0.2)
-            with open("/tmp/deck-bridge.log", "ab") as logf:
-                subprocess.Popen(
-                    ["python3", str(deck_bridge)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=logf,
-                    stderr=logf,
-                    start_new_session=True,
-                )
+    # The current session belongs to the user. Do not rewrite active theme
+    # files or kill a running deck bridge while changing the package.
     print("▶ 正在刷新更新状态...")
     refreshed = refresh()
     signal_waybar()
     if not desktop_ready(refreshed, after=True):
         return 1
     if updated:
-        print("✓ Omarchy 桌面环境更新完成")
+        print("✓ Omarchy 桌面环境更新完成，重新进入桌面后生效")
     else:
         print("✓ Omarchy 桌面环境已是最新")
     return 0
@@ -702,16 +691,21 @@ def apply_target(target):
     rc = 0
     if target in ("desktop", "all"):
         rc = apply_desktop() or rc
+        if rc:
+            return rc
     if target in ("apt", "all"):
         print("▶ 正在升级 Linux 系统软件包 (APT)...")
         apt_upgrade()
-        theme_engine = BIN / "omarchy-theme-engine.py"
-        if theme_engine.exists():
-            subprocess.run([str(theme_engine), "ensure-bg"], check=False)
         print("▶ 正在刷新更新状态...")
-        refresh()
+        result = refresh().get("apt", {})
         signal_waybar()
-        print("✓ Linux 系统软件包升级完成")
+        if result.get("state") == "available":
+            print("仍有可升级的软件包，请检查保留项或分阶段更新。")
+        elif result.get("state") != "current":
+            print("无法确认系统软件包状态，请重新检查。", file=sys.stderr)
+            return 1
+        else:
+            print("✓ Linux 系统软件包升级完成")
     return rc
 
 
@@ -737,9 +731,7 @@ def menu():
                 display({key: rows[key]})
         return int(not desktop_ready(rows) or rows.get("apt", {}).get("state") == "failed")
     if choice == "2":
-        apt_upgrade()
-        refresh()
-        signal_waybar()
+        return apply_target("apt")
     elif choice == "3":
         return apply_desktop()
     elif choice == "4":

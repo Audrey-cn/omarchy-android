@@ -4,6 +4,24 @@
 
 免 Root 一体 App 直接运行 Ubuntu 桌面，APK 包含 Android 界面、内嵌 X11 和 PRoot。桌面和浏览器单独下载。已 Root 的用户可选 [Root chroot 安装](#root-chroot-首次安装)。外部 Termux/X11/Deck 组合用于开发、调试和迁移。
 
+已安装用户请看[桌面组件升级与回退](component-updates.md)或[独立 Termux 安装](termux-proot.md)。初装目录的变化不会自动升级已有容器。
+
+## 24.04 候选镜像的构建
+
+桌面组件读取 `scripts/desktop-release.json`。图形与浏览器各自保留运行时包的版本。全新构建通过工作流完成，默认只生成候选。复用运行结果时要求组件与镜像提交一致。已有干净发布镜像可在一次性 Ubuntu 24.04 ARM64 构建机中按下列步骤刷新。输入受固定 SHA-256 限制，仅接受指定的初装归档。
+
+```bash
+set -e
+sha=$(git rev-parse HEAD)
+version=$(jq -er .version scripts/desktop-release.json)
+python3 scripts/build-desktop-component.py --output ../desktop
+python3 scripts/verify-component-release.py ../desktop --source-sha "$sha" \
+  --version "$version" --component desktop --write-evidence
+sudo bash scripts/refresh-noble-image.sh ../old-rootfs.tar.zst ../desktop ../new-image
+```
+
+构建机使用真实 APT 索引。检查输出的 `source.json`、`apt-indexes.tsv`、`apt-remaining.txt`、`packages.tsv`、`package-sources.tsv` 和 `SHA256SUMS`。分阶段更新、软件源和日期可能改变同一提交的构建结果。镜像 ID 按提交生成，已使用的 ID 不能替换字节。刷新镜像与从零构建的结果需要分别核验，只选定一份作为该 ID 的交付物。生成的目录含预期地址，发布前请勿接入线上目录。
+
 ## 当前交付状态
 
 以下记录核对于 2026-12-15。校验 `OmarchyAndroid-v1.0.5-arm64.apk` 时，可将本地 SHA-256 与[正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.5)核对。

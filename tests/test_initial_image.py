@@ -105,6 +105,50 @@ class InitialImageTests(unittest.TestCase):
                     self.image.check_component_sources(root, SHA, COMPONENT_SHA)
                 path.write_text(json.dumps({**properties, key: COMPONENT_SHA}))
 
+        desktop_file, key = self.image.COMPONENT_MANIFESTS["desktop"]
+        (root / desktop_file).write_text(json.dumps({key: SHA}))
+        self.assertEqual(self.image.check_component_sources(root, SHA, SHA, COMPONENT_SHA)[1], SHA)
+        with self.assertRaisesRegex(ValueError, "browser provenance"):
+            self.image.check_component_sources(root, SHA, SHA)
+
+    @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
+    def test_media_uses_verified_desktop_and_native_launchers(self):
+        root = Path(self.temp.name) / "rootfs"
+        subprocess.run([sys.executable, REPO / "scripts/build-desktop-component.py",
+                        "--output", self.output], check=True)
+        catalog = self.output / "desktop-component.json"
+        release = json.loads(catalog.read_text())
+        package = self.output / release["filename"]
+        subprocess.run(["dpkg-deb", "-x", package, root], check=True)
+        state = root / "var/lib/omarchy-android/desktop-updater"
+        state.mkdir(parents=True)
+        shutil.copyfile(catalog, state / "current.json")
+        cached = state / (release["sha256"] + ".deb")
+        shutil.copyfile(package, cached)
+        doc = root / self.image.DOC
+        doc.mkdir(parents=True)
+        (doc / "packages.tsv").write_text(release["package"] + "\t" + release["version"] + "\n")
+        private = root / "usr/lib/omarchy-android/desktop/bin"
+        launchers = root / "usr/local/bin"
+        launchers.mkdir(parents=True)
+        for cmd in private.iterdir():
+            shutil.copy2(cmd, launchers / cmd.name)
+        def check():
+            return self.image.check_desktop(root, catalog, release["source_commit"])
+        self.assertEqual(check()["version"], release["version"])
+        (state / "last.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            check()
+        (state / "last.json").unlink()
+        launcher = launchers / "omarchy-chromium"
+        launcher.unlink()
+        launcher.symlink_to(private / launcher.name)
+        with self.assertRaisesRegex(ValueError, "launcher"):
+            check()
+        cached.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "recovery package"):
+            check()
+
     def test_gnu_tar_materializes_hardlinks_and_preserves_symlinks(self):
         tar = shutil.which("gtar") or shutil.which("tar")
         if not tar or "GNU tar" not in subprocess.check_output([tar, "--version"], text=True):

@@ -125,10 +125,11 @@ def build(version, output, changes, apk_min=64, runtime_min=1):
 
 
 if __name__ == "__main__":
+    release = json.loads(Path(__file__).with_name("desktop-release.json").read_text())
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", default=release["version"])
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--changes", required=True)
+    parser.add_argument("--changes", default=release["changes"])
     parser.add_argument("--min-apk-version-code", type=int, default=64)
     parser.add_argument("--min-runtime-api", type=int, default=1)
     args = parser.parse_args()

@@ -99,6 +99,14 @@ class ComponentRelease(unittest.TestCase):
     def verify(self):
         return verifier.verify_release(self.directory, VERSION, self.source)
 
+    def test_desktop_version_can_advance_independently(self):
+        (self.directory / f"omarchy-android-desktop_{VERSION}_all.deb").unlink()
+        desktop.build("1.0.36", self.directory, "desktop only")
+        release = verifier.verify_release(self.directory, "1.0.36", self.source, runtime_version=VERSION)
+        self.assertEqual([item["version"] for item in release["components"]], ["1.0.36", VERSION, VERSION])
+        with self.assertRaises(ValueError):
+            verifier.verify_release(self.directory, "1.0.36", self.source)
+
     def test_release_cli_and_evidence(self):
         evidence = self.verify()
         self.assertEqual([entry["kind"] for entry in evidence["components"]],
