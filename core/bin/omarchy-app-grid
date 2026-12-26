@@ -10,8 +10,23 @@ import os
 import re
 import glob
 import shlex
+import runpy
 import subprocess
 import configparser
+from functools import cache
+
+
+@cache
+def desktop_theme():
+    return runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-theme-engine.py"))
+
+
+if __name__ == "__main__":
+    environment = desktop_theme()["desktop_env"](os.environ)
+    if "LC_ALL" not in environment:
+        os.environ.pop("LC_ALL", None)
+    os.environ.update(environment)
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -78,6 +93,7 @@ def load_hidden_ids():
 
 def load_desktop_apps():
     hides = load_hidden_ids()
+    chinese = desktop_theme()["desktop_language"]() == "zh-CN"
     seen = {}
     for d in DESKTOP_DIRS:
         if not os.path.isdir(d):
@@ -105,7 +121,8 @@ def load_desktop_apps():
                 continue
             if ent.get("Hidden", "false").lower() == "true":
                 continue
-            name = ent.get("Name[zh_CN]") or ent.get("Name")
+            name = (ent.get("Name[zh_CN]") or ent.get("Name[zh]") if chinese else
+                    ent.get("Name[en_US]") or ent.get("Name[en]")) or ent.get("Name")
             exec_cmd = ent.get("Exec")
             if not name or not exec_cmd:
                 continue
@@ -212,6 +229,18 @@ def desktop_exec_argv(command):
             for argument in shlex.split("".join(prepared)) if argument not in field_codes]
 
 
+def terminal_command():
+    actions = os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-menu-actions.py")
+    if os.path.isfile(actions):
+        try:
+            executable = runpy.run_path(actions)["default_command"]("terminal")
+            if isinstance(executable, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", executable):
+                return executable
+        except (OSError, ValueError, KeyError):
+            pass
+    return "alacritty"
+
+
 def launch_app(app):
     try:
         argv = desktop_exec_argv(app["exec"])
@@ -235,6 +264,7 @@ def launch_app(app):
         "DISPLAY": os.environ.get("DISPLAY", ":0"),
         "DBUS_SESSION_BUS_ADDRESS": os.environ.get("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/omarchy-dbus.sock"),
     }
+    env = desktop_theme()["desktop_env"](env)
     name = app.get("name", "")
     # Smart focus: if heavy desktop app already has a Sway window, jump straight to it!
     try:
@@ -257,11 +287,12 @@ def launch_app(app):
         pass
 
     try:
-        subprocess.Popen(["notify-send", "-t", "2500", "正在启动应用", name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        notice = "正在启动应用" if desktop_theme()["desktop_language"]() == "zh-CN" else "Launching application"
+        subprocess.Popen(["notify-send", "-t", "2500", notice, name], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
-    full_cmd = ["alacritty", "-e", *argv] if app["terminal"] else argv
+    full_cmd = [terminal_command(), "-e", *argv] if app["terminal"] else argv
     try:
         logf = open("/tmp/omarchy-app-grid.log", "a", encoding="utf-8")
     except Exception:
@@ -293,7 +324,7 @@ class OmarchyAppGrid(Gtk.Window):
 
         settings = Gtk.Settings.get_default()
         if settings:
-            settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
+            settings.set_property("gtk-icon-theme-name", desktop_theme()["desktop_icons"]() or "Papirus-Dark")
             settings.set_property("gtk-application-prefer-dark-theme", True)
 
         bg, fg, accent, surface = load_theme_colors()
@@ -354,7 +385,7 @@ class OmarchyAppGrid(Gtk.Window):
         }}
         """
         provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode("utf-8"))
+        provider.load_from_data(desktop_theme()["desktop_css"](css).encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
@@ -367,7 +398,9 @@ class OmarchyAppGrid(Gtk.Window):
         self.add(vbox)
 
         self.search = Gtk.Entry()
-        self.search.set_placeholder_text("搜索应用 (Type to filter, Enter to launch, Esc to close)...")
+        hint = "Type to filter, Enter to launch, Esc to close"
+        self.search.set_placeholder_text("搜索应用 (" + hint + ")..." if desktop_theme()["desktop_language"]() == "zh-CN"
+                                         else hint + "...")
         self.search.get_style_context().add_class("search-entry")
         self.search.connect("changed", self.on_search_changed)
         self.search.connect("activate", self.on_activate_selected)

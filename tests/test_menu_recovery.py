@@ -11,14 +11,13 @@ ACTION = runpy.run_path(str(BIN / 'omarchy-menu-ui'))['execute_item_action']
 
 class MenuRecoveryTests(unittest.TestCase):
     def test_unknown_removal_never_offers_to_delete_unrelated_launchers(self):
-        terminal = Mock()
-        with patch.dict(ACTION.__globals__, run_in_terminal=terminal):
+        terminal, picker = Mock(), Mock()
+        with patch.dict(ACTION.__globals__, run_in_terminal=terminal, wofi_pick=picker, software_entries=lambda: {}):
             for route in ('remove.factory-reset', 'remove.ai.desktop.other', 'remove.unknown'):
                 ACTION(route, {'action': 'unexpected'}, 'Fixture')
-                command = terminal.call_args.args[1]
-                self.assertIn('未删除', command)
-                for op in ('rm ', 'fzf', '.desktop', 'unexpected'):
-                    self.assertNotIn(op, command)
+                terminal.assert_not_called()
+                self.assertNotIn('unexpected', str(picker.call_args))
+        self.assertEqual(picker.call_count, 3)
 
     def test_webapp_list_excludes_other_files_and_requires_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,14 +53,13 @@ class MenuRecoveryTests(unittest.TestCase):
                 ACTION('remove.webapp', {}, '网页应用')
             self.assertIn('Exec=other', app.read_text())
 
-    def test_unimplemented_providers_explain_instead_of_silently_exiting(self):
-        pick = Mock()
-        with patch.dict(ACTION.__globals__, wofi_pick=pick):
+    def test_font_and_language_providers_do_not_consume_upstream_actions(self):
+        dispatch = Mock()
+        with patch.dict(ACTION.__globals__, choose_provider=dispatch, run_in_terminal=Mock(side_effect=AssertionError)):
             for key in ('appearance.font', 'setup.region.language'):
-                pick.reset_mock()
-                ACTION(key, {}, '样本')
-                pick.assert_called_once()
-                self.assertIn('未适配', pick.call_args.args[0])
+                ACTION(key, {'action': 'unexpected'}, '样本')
+                dispatch.assert_called_with(key)
+        self.assertEqual(dispatch.call_count, 2)
 
     def test_android_snapshots_request_the_existing_confirmation_screen_only(self):
         request = Mock(return_value=True)

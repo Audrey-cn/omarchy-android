@@ -7,6 +7,7 @@ and optional backgrounds/*, renders a default wallpaper, updates Waybar, Wofi, F
 Alacritty, and Sway, and hot-reloads the live Wayland desktop!
 """
 import fcntl
+from functools import cache
 import os
 from os.path import islink, lexists
 from pathlib import Path
@@ -15,6 +16,7 @@ import glob
 import hashlib
 import json
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -28,6 +30,9 @@ WALLPAPER_STORE = "/root/.local/share/omarchy/theme-backgrounds"
 THEME_DIR = f"{STATE_DIR}/theme"
 CONFIG_DIR = "/root/.config"
 RUNTIME_SWAY = "/tmp/omarchy-sway.conf"
+ZONEINFO = Path("/usr/share/zoneinfo")
+ICON_DIRS = (Path("/usr/share/icons"), Path("/usr/local/share/icons"))
+SESSION_BIN = Path("/usr/local/bin")
 # The initial media and external Termux installer seed this exact Sway file
 # before the first restore, including on installations without a desktop DEB.
 FACTORY_SWAY = "e4aa7c5f048879f11c2a5e8fdf05a456b86d952972334e3bc8446b9881436725"
@@ -48,7 +53,7 @@ def get_swaysock():
     return select_sway_socket(os.environ)
 
 def wl_env():
-    return {
+    return desktop_env({
         **os.environ,
         "XDG_RUNTIME_DIR": "/tmp",
         "WAYLAND_DISPLAY": os.environ.get("WAYLAND_DISPLAY", "wayland-1"),
@@ -56,7 +61,7 @@ def wl_env():
         "DISPLAY": os.environ.get("DISPLAY", ":0"),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8"
-    }
+    })
 
 def parse_toml(path):
     res = {}
@@ -791,6 +796,213 @@ def linked_config(path):
                                if p.is_relative_to(CONFIG_DIR) or p.is_relative_to(STATE_DIR))
 
 
+def _probe(command, language="C"):
+    try:
+        return subprocess.check_output(command, encoding="utf-8", timeout=4, stderr=subprocess.DEVNULL,
+                                       env=dict(os.environ, LANG=language, LC_ALL=language, LANGUAGE="")).strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+@cache
+def _installed_fonts():
+    # Mono and dual-width CJK fonts both work in a terminal. Keep icon-only
+    # families for fallback, not as candidates for body text.
+    names = set()
+    for spacing in (100, 90):
+        data = _probe(["fc-list", "-f", "%{family[0]}\n", f":spacing={spacing}"])
+        for family in data.splitlines():
+            family = family.strip()
+            if (re.fullmatch(r"[\w][\w .+\-]{0,95}", family)
+                    and not re.search(r"emoji|signwriting|omarchy|symbols?|icons?|awesome", family, re.I)):
+                names.add(family)
+    return tuple(sorted(names, key=str.casefold))
+
+
+def desktop_fonts():
+    return list(_installed_fonts())
+
+
+@cache
+def _installed_languages():
+    known = {item.lower().replace("-", "") for item in _probe(["locale", "-a"]).splitlines()}
+    choices = {}
+    for code, locale in (("zh-CN", "zh_CN.UTF-8"), ("en", "en_US.UTF-8"), ("en", "C.UTF-8")):
+        if code in choices or locale.lower().replace("-", "") not in known:
+            continue
+        # A damaged PRoot locale archive can silently fall back to ASCII.
+        if _probe(["locale", "charmap"], locale).upper().replace("-", "") == "UTF8":
+            choices[code] = locale
+    return choices
+
+
+def desktop_languages():
+    return dict(_installed_languages())
+
+
+def _preference(name):
+    path = Path(CONFIG_DIR) / "omarchy" / name
+    if linked_config(path) or not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def _save_preference(name, value, valid):
+    path = Path(CONFIG_DIR) / "omarchy" / name
+    if linked_config(path) or (lexists(path) and (path.stat().st_nlink != 1 or not valid(_preference(name)))):
+        raise ValueError("已有自定义偏好或链接，原文件已保留")
+    if not value:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+        target = Path(stage) / "preference"
+        target.write_text(value, encoding="utf-8")
+        target.replace(path)
+
+
+def desktop_font():
+    family = _preference("desktop-font")
+    return family if family and family in desktop_fonts() else ""
+
+
+def _check_font(family):
+    if family != "" and family not in desktop_fonts():
+        raise ValueError("未找到这个等宽字体，请重新选择")
+
+
+def save_desktop_font(family):
+    _check_font(family)
+    # A family may have been uninstalled since it was selected.
+    _save_preference("desktop-font", family, lambda old: re.fullmatch(r"[\w][\w .+\-]{0,95}", old))
+
+
+def desktop_language():
+    saved = _preference("desktop-language")
+    available = desktop_languages()
+    return saved if saved in available else next(iter(available), "zh-CN")
+
+
+def save_desktop_language(code):
+    if code not in desktop_languages():
+        raise ValueError("当前系统没有可用的对应 UTF-8 语言环境")
+    _save_preference("desktop-language", code, lambda old: old in ("zh-CN", "en"))
+
+
+def _desktop_region():
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate preferences")
+        return result
+
+    try:
+        region = json.loads(_preference("desktop-region.json"), object_pairs_hook=unique)
+        return region if isinstance(region, dict) else {}
+    except ValueError:
+        return {}
+
+
+def desktop_icons():
+    theme = _desktop_region().get("icons")
+    if not isinstance(theme, str) or not re.fullmatch(r"[\w][\w .+\-]{0,95}", theme):
+        return ""
+    home = Path(CONFIG_DIR).parent
+    for directory in (*ICON_DIRS, home / ".local/share/icons", home / ".icons"):
+        if (directory / theme / "index.theme").is_file():
+            return theme
+    return ""
+
+
+def valid_timezone(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_+\-]+(?:/[A-Za-z0-9_+\-]+)*", name):
+        return False
+    try:
+        path = (ZONEINFO / name).resolve(strict=True)
+        if path.is_relative_to(ZONEINFO.resolve()) and path.is_file():
+            with path.open("rb") as source:
+                return source.read(4) == b"TZif"
+    except (OSError, RuntimeError):
+        pass
+    return False
+
+
+def desktop_env(env):
+    """Localize only the child process, preserving session, audio and Android maintenance variables."""
+    result = dict(env)
+    code = desktop_language()
+    installed = desktop_languages()
+    locale = installed.get(code)
+    if locale:
+        result.update(LANG=locale, LC_ALL=locale, LANGUAGE="zh_CN:zh" if code == "zh-CN" else "en_US:en")
+    region = _desktop_region()
+    formats = region.get("formats")
+    if formats in ("zh_CN.UTF-8", "en_US.UTF-8") and formats in installed.values():
+        result.pop("LC_ALL", None)
+        result.update(LC_MESSAGES=locale, LC_CTYPE=locale, LC_COLLATE=locale)
+        for field in ("TIME", "MONETARY", "NUMERIC", "MEASUREMENT", "PAPER", "NAME", "ADDRESS", "TELEPHONE"):
+            result["LC_" + field] = formats
+    if valid_timezone(region.get("timezone")):
+        result["TZ"] = region["timezone"]
+    editor = region.get("editor")
+    if editor in ("vi", "vim", "nvim", "nano", "micro", "code", "codium", "helix", "hx", "emacs",
+                  "cursor", "sublime_text", "zed"):
+        path = result.get("PATH")
+        if editor == "helix" and not shutil.which(editor, path=path):
+            editor = "hx"
+        if shutil.which(editor, path=path):
+            result.update(EDITOR=editor, VISUAL=editor)
+    return result
+
+
+def desktop_css(css, family=None):
+    """Only transform our in-memory template. Preserve Nerd and CJK fallbacks."""
+    family = desktop_font() if family is None else family
+    if not family or family == "JetBrainsMono Nerd Font":
+        return css
+    return re.sub(r"""font-family: (['"])JetBrainsMono Nerd Font\1""",
+                  lambda m: f"font-family: '{family}', {m[1]}JetBrainsMono Nerd Font{m[1]}", css)
+
+
+def menu_css(palette, template, family=None):
+    # Mirror the shell's menu palette and type scale at launch. Keep the
+    # published 1.0.35/36 template stable so old factory files stay recognizable.
+    fg, accent = palette["foreground"], palette["accent"]
+    return desktop_css(template, family) + f"""
+window {{ border: 2px solid {fg}; border-radius: 0; font-size: 12px; }}
+#outer-box {{ margin: 18px; }}
+#input {{ font-size: 14px; border-radius: 0; }}
+#entry {{ padding: 9px 12px; border-radius: 0; border-left: none; }}
+#entry:selected {{ background-color: alpha({fg}, 0.08); border-left: none; }}
+#entry:selected #text {{ color: {accent}; font-weight: normal; }}
+"""
+
+
+def font_preview(font, runtime="/tmp"):
+    _check_font(font)
+    palette, defaults = render_styles(saved_selection()[0])
+    css = menu_css(palette, defaults[f"{CONFIG_DIR}/wofi/style.css"], font)
+    return temporary_panel_file(runtime, "font-preview", ".css", css)
+
+
+def terminal_argv(args):
+    """Give explicit Alacritty options precedence. Never edit a terminal dotfile."""
+    argv = ["/usr/bin/alacritty"]
+    for arg in args:
+        if arg in ("-e", "--command", "--"):
+            break
+        if arg in ("msg", "migrate", "-o", "--option", "--config-file") or arg.startswith(
+                ("--option=", "--config-file=", "-o")):
+            return argv + args
+    font = desktop_font()
+    if font:
+        argv.extend(["-o", "font.normal.family=" + json.dumps(font, ensure_ascii=False)])
+    return argv + args
+
+
 def style_fragment(css):
     """Recognize simple global overrides, not a stylesheet with its own layout or imports."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S).strip()
@@ -899,7 +1111,7 @@ def temporary_panel_file(runtime, tool, extension, contents):
 
 
 def runtime_waybar(config, style, defaults, partial, runtime):
-    base = defaults[str(style)]
+    base = desktop_css(defaults[str(style)])
     modules = json.loads(defaults[str(config)])
     position = bar_setting("position") or "top"
     modules["position"] = position
@@ -957,10 +1169,15 @@ def panel_files(tool, runtime="/tmp"):
         # A personal Wofi config may specify its own style path.
         return None, None, None
     try:
-        if style and not linked_config(style) and style_fragment(style.read_text(encoding="utf-8")):
-            base = render_styles(saved_selection()[0])[1][str(style)]
-            css = base + f'@import url("{style.as_uri()}");\n'
-            return None, temporary_panel_file(runtime, "wofi", ".css", css), base
+        if style and not linked_config(style):
+            original = style.read_text(encoding="utf-8")
+            partial = style_fragment(original)
+            palette, defaults = render_styles(saved_selection()[0])
+            template = defaults[str(style)]
+            if partial or original == template:
+                base = menu_css(palette, template)
+                extra = f'@import url("{style.as_uri()}");\n' if partial else ""
+                return None, temporary_panel_file(runtime, "wofi", ".css", base + extra), base
     except (OSError, ValueError):
         pass
     return None, style, None
@@ -1026,6 +1243,22 @@ def publish_configs(configs, previous):
         staged.replace(receipt)
 
 
+def restore_session_apps(env):
+    """Called only after Sway accepted a reload. Never block on a persistent Dock."""
+    if not env.get("SWAYSOCK"):
+        return
+    for name, action in (("omarchy-menu-actions.py", "restore"), ("omarchy-dock", "start"),
+                         ("omarchy-tools.py", "resume")):
+        command = SESSION_BIN / name
+        if not command.is_file() or not os.access(command, os.X_OK):
+            continue
+        try:
+            subprocess.Popen([str(command), action], env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            print(f"Could not start {name}: {exc}", file=sys.stderr)
+
+
 def apply_theme(theme_name, bg_file=None):
     if not os.path.isdir(f"{OMARCHY_PATH}/themes/{theme_name}"):
         print(f"Theme {theme_name} not found")
@@ -1048,6 +1281,7 @@ def apply_theme(theme_name, bg_file=None):
     # A full reload discards old bindings when changing modifier modes.
     subprocess.run(["swaymsg", "reload"], check=True, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    restore_session_apps(env)
 
     show_wallpaper(out_png, env)
 
@@ -1137,6 +1371,9 @@ if __name__ == "__main__":
         print("Available themes:", ", ".join(list_themes()))
         sys.exit(0)
     cmd = sys.argv[1]
+    if cmd == "terminal":
+        argv = terminal_argv(sys.argv[2:])
+        os.execve(argv[0], argv, desktop_env(os.environ))
     if cmd in {"set", "restore", "ensure-bg", "next-bg"}:
         # An asynchronous download can finish while a new selection is being
         # rendered. Serialize command-line writers through the end of activation.

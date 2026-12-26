@@ -17,6 +17,7 @@ def main(runtime=Path("/tmp")):
     environment.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/omarchy-dbus.sock")
     environment["SWAYSOCK"] = select_sway_socket(environment)
     engine = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-theme-engine.py")))
+    environment = engine["desktop_env"](environment)
     config, style, base = engine["panel_files"]("waybar", runtime)
     args = ["waybar"]
     if config:

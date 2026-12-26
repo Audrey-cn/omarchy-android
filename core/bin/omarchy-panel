@@ -26,7 +26,21 @@ import subprocess
 import tempfile
 import threading
 from datetime import datetime, timezone
+from functools import cache
 from urllib.parse import urlsplit
+
+
+@cache
+def desktop_theme():
+    return runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-theme-engine.py"))
+
+
+if __name__ == "__main__":
+    environment = desktop_theme()["desktop_env"](os.environ)
+    if "LC_ALL" not in environment:
+        os.environ.pop("LC_ALL", None)
+    os.environ.update(environment)
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -214,7 +228,8 @@ def launch_bg(cmd):
         "SWAYSOCK": get_swaysock(),
         "DBUS_SESSION_BUS_ADDRESS": os.environ.get("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/omarchy-dbus.sock"),
     }
-    subprocess.Popen(cmd, shell=True, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(cmd, shell=True, env=desktop_theme()["desktop_env"](env), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 class OmarchyPanel(Gtk.Window):
@@ -239,6 +254,8 @@ class OmarchyPanel(Gtk.Window):
 
         settings = Gtk.Settings.get_default()
         if settings:
+            if theme := desktop_theme()["desktop_icons"]():
+                settings.set_property("gtk-icon-theme-name", theme)
             settings.set_property("gtk-application-prefer-dark-theme", True)
 
         bg, fg, accent = load_theme()
@@ -374,7 +391,7 @@ class OmarchyPanel(Gtk.Window):
         }}
         """
         prov = Gtk.CssProvider()
-        prov.load_from_data(css.encode("utf-8"))
+        prov.load_from_data(desktop_theme()["desktop_css"](css).encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
@@ -576,8 +593,7 @@ class OmarchyPanel(Gtk.Window):
     def apply_bar_inset(self, px):
         px = max(0, min(64, int(px)))
         try:
-            engine = os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-theme-engine.py")
-            runpy.run_path(engine)["save_bar_setting"]("inset", str(px))
+            desktop_theme()["save_bar_setting"]("inset", str(px))
         except (OSError, ValueError) as exc:
             self.refresh_monitor_ui()
             self.inset_title.set_text(str(exc) if isinstance(exc, ValueError) else "无法保存顶栏边距，请检查配置目录")
