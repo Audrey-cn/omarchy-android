@@ -64,6 +64,7 @@ import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.fct.tc4.R
+import com.fct.tc4.ui.page.SystemMaintenanceActivity
 import com.offsec.nhterm.backend.TerminalSession
 import com.termux.x11.MainActivity as X11Activity
 import kotlinx.coroutines.CoroutineScope
@@ -1563,8 +1564,10 @@ object OmarchyX11Overlay {
                 setPadding(0, dp(2), 0, dp(12))
             })
 
-            fun addMenuItem(title: String, subtitle: String, accentHex: String = "#c0caf5", onClick: () -> Unit) {
+            fun addMenuItem(title: String, subtitle: String, accentHex: String = "#c0caf5",
+                            itemId: Int = View.NO_ID, onClick: () -> Unit) {
                 val item = LinearLayout(activity).apply {
+                    id = itemId
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = makeRounded("#D824283b", "#414868", 12, 1)
@@ -1631,6 +1634,11 @@ object OmarchyX11Overlay {
                     .setPositiveButton(R.string.omarchy_overlay_release_notes) { _, _ -> activity.startActivity(Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://github.com/Audrey-cn/omarchy-android/releases"))) }
                     .setNegativeButton(R.string.tc4_btn_back, null).show()
+            }
+
+            addMenuItem(s(R.string.maintenance_title), s(R.string.maintenance_overlay_summary),
+                        "#bb9af7", R.id.maintenance_overlay_entry) {
+                SystemMaintenanceActivity.open(activity)
             }
 
             addMenuItem(s(R.string.omarchy_overlay_floating_title), s(R.string.omarchy_overlay_floating_desc), "#7aa2f7") {

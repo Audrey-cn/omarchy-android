@@ -111,6 +111,9 @@ class ContainerManageFragment : Fragment() {
             onLaunch = { code -> mainViewModel.navigateTo(MainViewModel.Screen.ContainerMain(code)) }
         )
         binding.viewpager.adapter = adapter
+        binding.maintenanceEntry.setOnClickListener {
+            SystemMaintenanceActivity.open(requireActivity())
+        }
 
         // 页面滑动时保存位置到 ViewModel（旋转不丢失）
         binding.viewpager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
