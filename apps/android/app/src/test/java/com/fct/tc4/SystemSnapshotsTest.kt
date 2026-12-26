@@ -126,10 +126,12 @@ class SystemSnapshotsTest {
         val restarted = engine()
         restarted.reconcile()
         assertTrue(restarted.status().failed)
+        assertFalse(restarted.status().undoFailedUpgrade)
         assertThrows(IllegalStateException::class.java) { restarted.upgrade { fail() } }
         assertThrows(IllegalStateException::class.java) { restarted.backup() }
         restarted.restore()
         assertEquals("before APT", note().readText())
+        assertTrue(engine().status().undoFailedUpgrade)
         assertFalse(engine().status().failed)
         engine().restore()
         assertEquals("interrupted", note().readText())
@@ -139,6 +141,7 @@ class SystemSnapshotsTest {
         engine().upgrade { note().writeText("success") }
         assertFalse(engine().status().failed)
         assertEquals("success", note().readText())
+        assertFalse(engine().status().undoFailedUpgrade)
         engine().restore()
         assertEquals("before APT", note().readText())
     }

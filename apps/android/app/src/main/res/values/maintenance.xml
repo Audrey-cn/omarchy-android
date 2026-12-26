@@ -22,4 +22,7 @@
     <string name="maintenance_confirm_backup">Create a full backup of the Linux system on this device? It will replace the previous backup.</string>
     <string name="maintenance_confirm_upgrade">Create a full backup and upgrade Ubuntu 24.04 packages? The new backup will replace the previous one. Keep your network connected.</string>
     <string name="maintenance_confirm_restore">Restore the Linux system and its files from %1$s? The current system will become the backup. Restore again to undo.</string>
+    <string name="maintenance_undo_restore">Undo recovery</string>
+    <string name="maintenance_incomplete_hint">This copy contains an incomplete upgrade. Make a new backup to replace it.</string>
+    <string name="maintenance_confirm_undo">Return to the incomplete upgrade from %1$s? The current system will be kept so you can restore it again. The desktop will remain unavailable until then.</string>
 </resources>

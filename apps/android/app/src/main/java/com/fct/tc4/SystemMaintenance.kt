@@ -22,7 +22,7 @@ enum class MaintenanceAction { BACKUP, UPGRADE, RESTORE }
 data class MaintenanceState(
     val busy: Boolean = false, val action: MaintenanceAction? = null,
     val progress: String = "", val error: String? = null,
-    val backupTime: Long = 0, val failed: Boolean = false,
+    val backupTime: Long = 0, val failed: Boolean = false, val undoFailedUpgrade: Boolean = false,
     val running: Boolean = false, val completed: Boolean = false
 )
 
@@ -60,7 +60,7 @@ object SystemMaintenance {
     }
 
     private fun idle(status: SnapshotStatus) = MaintenanceState(
-        backupTime = status.timestamp, failed = status.failed,
+        backupTime = status.timestamp, failed = status.failed, undoFailedUpgrade = status.undoFailedUpgrade,
         running = OmarchyDesktopShutdown.hasSession
     )
 

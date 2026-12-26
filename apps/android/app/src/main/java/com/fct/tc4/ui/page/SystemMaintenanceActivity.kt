@@ -101,6 +101,8 @@ class SystemMaintenanceActivity : AppCompatActivity() {
         maintenanceUpgrade.isEnabled = allowed(MaintenanceAction.UPGRADE, state)
         maintenanceRestore.isEnabled = allowed(MaintenanceAction.RESTORE, state)
         maintenanceUndoHint.isVisible = state.backupTime > 0
+        maintenanceUndoHint.setText(if (state.undoFailedUpgrade) R.string.maintenance_incomplete_hint
+            else R.string.maintenance_undo_hint)
         maintenanceBackupTime.text = if (state.backupTime > 0) date(state.backupTime)
             else getString(R.string.maintenance_none)
         val failed = !state.busy && (state.failed || !state.error.isNullOrBlank())
@@ -114,7 +116,11 @@ class SystemMaintenanceActivity : AppCompatActivity() {
         maintenanceError.text = state.error
         maintenanceError.isVisible = !state.busy && !state.error.isNullOrBlank()
         maintenanceCard.strokeColor = getColor(if (urgent) R.color.omarchy_error else R.color.omarchy_outline)
-        maintenanceRestore.setText(if (urgent) R.string.maintenance_restore_now else R.string.maintenance_restore)
+        maintenanceRestore.setText(when {
+            urgent -> R.string.maintenance_restore_now
+            state.undoFailedUpgrade -> R.string.maintenance_undo_restore
+            else -> R.string.maintenance_restore
+        })
         maintenanceRestore.backgroundTintList = if (urgent) ColorStateList.valueOf(getColor(R.color.omarchy_primary))
             else normalRestoreTint
         if (urgent) maintenanceRestore.setTextColor(getColor(R.color.omarchy_on_primary))
@@ -140,12 +146,15 @@ class SystemMaintenanceActivity : AppCompatActivity() {
             val title = when (action) {
                 MaintenanceAction.BACKUP -> R.string.maintenance_backup
                 MaintenanceAction.UPGRADE -> R.string.maintenance_upgrade
-                MaintenanceAction.RESTORE -> R.string.maintenance_restore
+                MaintenanceAction.RESTORE -> if (snapshot.undoFailedUpgrade) R.string.maintenance_undo_restore
+                    else R.string.maintenance_restore
             }
             val details = when (action) {
                 MaintenanceAction.BACKUP -> getString(R.string.maintenance_confirm_backup)
                 MaintenanceAction.UPGRADE -> getString(R.string.maintenance_confirm_upgrade)
-                MaintenanceAction.RESTORE -> getString(R.string.maintenance_confirm_restore, screen.date(snapshot.backupTime))
+                MaintenanceAction.RESTORE -> getString(
+                    if (snapshot.undoFailedUpgrade) R.string.maintenance_confirm_undo else R.string.maintenance_confirm_restore,
+                    screen.date(snapshot.backupTime))
             }
             val warning = if (snapshot.running) getString(R.string.maintenance_running) + "\n\n" else ""
             return MaterialAlertDialogBuilder(screen)
@@ -155,6 +164,7 @@ class SystemMaintenanceActivity : AppCompatActivity() {
                 .setPositiveButton(title) { _, _ ->
                     val now = screen.states.value
                     if (!screen.allowed(action, now) || now.backupTime != snapshot.backupTime ||
+                        now.undoFailedUpgrade != snapshot.undoFailedUpgrade ||
                         (now.running && !snapshot.running)) {
                         Toast.makeText(screen, R.string.maintenance_changed, Toast.LENGTH_LONG).show()
                     } else {

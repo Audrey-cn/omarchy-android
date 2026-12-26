@@ -16,7 +16,7 @@ data class SnapshotStatus(
     val available: Boolean,
     val failed: Boolean,
     val timestamp: Long,
-    val sizeBytes: Long = 0
+    val undoFailedUpgrade: Boolean = false
 )
 
 /**
@@ -53,7 +53,8 @@ class SystemSnapshots(
 
     fun status(): SnapshotStatus {
         val state = ready()
-        return SnapshotStatus(state.snapshot != null, state.failed, state.snapshot?.timestamp ?: 0)
+        return SnapshotStatus(state.snapshot != null, state.failed, state.snapshot?.timestamp ?: 0,
+            undoFailedUpgrade = state.snapshot?.failed == true)
     }
 
     fun backup() {

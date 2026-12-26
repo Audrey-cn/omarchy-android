@@ -21,4 +21,7 @@
     <string name="maintenance_confirm_backup">要在本機完整備份 Linux 系統嗎？新備份將覆蓋上一份備份。</string>
     <string name="maintenance_confirm_upgrade">要完整備份並升級 Ubuntu 24.04 套件嗎？新備份將覆蓋上一份備份。升級期間請保持網路連線。</string>
     <string name="maintenance_confirm_restore">要回復到 %1$s 的 Linux 系統與檔案嗎？目前的系統將保留為備份，可再次回復以復原本次操作。</string>
+    <string name="maintenance_undo_restore">復原還原操作</string>
+    <string name="maintenance_incomplete_hint">這裡保留了上次升級未完成的副本。手動備份可以取代它。</string>
+    <string name="maintenance_confirm_undo">要回到 %1$s 升級未完成的狀態嗎？目前系統會保留為備份，需要再次還原才能啟動桌面。</string>
 </resources>
