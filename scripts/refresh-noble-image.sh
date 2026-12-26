@@ -21,10 +21,14 @@ echo "$base_sha  $base" | sha256sum -c -
 python3 scripts/verify-component-release.py "$desktop" --source-sha "$sha" \
     --version "$(python3 -c 'import json; print(json.load(open("scripts/desktop-release.json"))["version"])')" \
     --component desktop
-stage=$(mktemp -d /var/tmp/omarchy-image.XXXXXXXX)
+workspace=$(mktemp -d /var/tmp/omarchy-image.XXXXXXXX)
+# Keep staging private on the host but let the unprivileged APT downloader
+# traverse / inside the chroot.
+stage=$workspace/rootfs
 # Only the private namespace below can see any bind mounts. Wait for it to
 # terminate before deleting the staging tree, including on failure.
-trap 'rm -rf --one-file-system -- "$stage"' EXIT
+trap 'rm -rf --one-file-system -- "$workspace"' EXIT
+mkdir -m755 "$stage"
 tar --zstd --numeric-owner -xpf "$base" -C "$stage"
 mkdir -p "$stage/tmp/omarchy-packages"
 cp "$desktop"/omarchy-android-desktop_*_all.deb "$desktop/desktop-component.json" "$stage/tmp/omarchy-packages/"
@@ -36,6 +40,7 @@ cp -L --remove-destination /etc/resolv.conf "$stage/etc/resolv.conf"
 unshare --mount --propagation private /bin/bash -e -s "$stage" <<'HOST'
 root=$1
 for fs in dev proc sys; do mount --bind "/$fs" "$root/$fs"; done
+mount -t devpts -o newinstance,ptmxmode=0666,mode=0620,gid=5 devpts "$root/dev/pts"
 chroot "$root" /usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     OMARCHY_IMAGE_BUILD=noble OMARCHY_RUNTIME_KIND=proot-app OMARCHY_RUNTIME_API=1 OMARCHY_APK_VERSION_CODE=64 \
     /bin/bash -e <<'GUEST'

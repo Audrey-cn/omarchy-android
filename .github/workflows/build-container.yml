@@ -104,6 +104,7 @@ jobs:
 
           sudo cp -L --remove-destination /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
           sudo mount --bind /dev "$ROOTFS/dev"
+          sudo mount -t devpts -o newinstance,ptmxmode=0666,mode=0620,gid=5 devpts "$ROOTFS/dev/pts"
           sudo mount --bind /proc "$ROOTFS/proc"
           sudo mount --bind /sys "$ROOTFS/sys"
 
@@ -232,7 +233,7 @@ jobs:
           sudo chroot "$ROOTFS" /usr/local/bin/omarchy-playwright128 check
           sudo chroot "$ROOTFS" /usr/local/bin/omarchy-audio-bridge.py --check
           sudo chroot "$ROOTFS" /usr/bin/env HOME=/tmp /opt/omarchy-chromium128/browsers/chromium-1129/chrome-linux/chrome --version
-          sudo umount "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys"
+          sudo umount "$ROOTFS/dev/pts" "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys"
           # Chroot keeps absolute symlinks inside the guest during final cleanup.
           sudo chroot "$ROOTFS" /bin/bash -e <<'CLEAN'
           # Each installation generates its own SSH host keys when needed.

@@ -107,8 +107,8 @@ else
   echo "[3/3] Provisioning desktop applications and Omarchy ..."
   proot-distro login "$guest" -- /bin/bash -e -o pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y --no-install-recommends ca-certificates dbus sway waybar wofi swaybg mako-notifier alacritty thunar neovim tmux btop fzf ripgrep fd-find jq \
+    apt-get -o APT::Update::Error-Mode=any update -qq
+    apt-get --no-remove -o Dpkg::Options::=--force-confold install -y --no-install-recommends ca-certificates dbus sway waybar wofi swaybg mako-notifier alacritty thunar neovim tmux btop fzf ripgrep fd-find jq \
       imv zathura zathura-pdf-poppler mpv wl-clipboard wtype \
       git gh curl wget unzip zstd locales webp imagemagick \
       python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-gtklayershell-0.1 gir1.2-webkit2-4.1 papirus-icon-theme librsvg2-common \
@@ -177,6 +177,11 @@ else
   stage=$(mktemp -d "$PREFIX/tmp/omarchy-core.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
   bash "$REPO_DIR/scripts/stage-core.sh" "$stage"
+  # External Termux has no desktop DEB. Seed its offline cache and the
+  # standalone downloader's manifest without claiming the DEB's private path.
+  mkdir -p "$stage/usr/local/config" "$stage/root/.local/share/omarchy/theme-backgrounds"
+  install -m644 "$REPO_DIR/core/config/theme-backgrounds.json" "$stage/usr/local/config/"
+  cp -R "$REPO_DIR/core/config/backgrounds/." "$stage/root/.local/share/omarchy/theme-backgrounds/"
   mkdir -p "$stage/etc/apt/apt.conf.d"
   echo 'DPkg::Post-Invoke { "/usr/local/bin/omarchy-fix-desktops || true"; };' > "$stage/etc/apt/apt.conf.d/99-omarchy-desktop-guard"
   python3 "$proot/deploy.py" publish "$container" "$launcher" "$stage"

@@ -154,6 +154,17 @@ class TermuxProotTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.prefix / "sway-copy").read_text(), "my bindings")
 
+    def test_termux_has_an_offline_wallpaper_and_a_verified_download_manifest(self):
+        self.assertEqual(self.install().returncode, 0)
+        path = self.rootfs / "root/.local/share/omarchy/theme-backgrounds/tokyo-night/0-liftoff.webp"
+        self.assertEqual(path.read_bytes(), (REPO / "core/config/backgrounds/tokyo-night/0-liftoff.webp").read_bytes())
+        manifest = self.rootfs / "usr/local/config/theme-backgrounds.json"
+        self.assertEqual(manifest.read_bytes(), (REPO / "core/config/theme-backgrounds.json").read_bytes())
+        self.assertFalse((self.rootfs / "usr/lib/omarchy-android/desktop").exists())
+        path.write_bytes(b"custom copy")
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(path.read_bytes(), b"custom copy")
+
     def test_symlinked_command_directory_cannot_redirect_an_upgrade(self):
         self.assertEqual(self.install().returncode, 0)
         directory = self.rootfs / "usr/local/bin"
