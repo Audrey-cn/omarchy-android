@@ -107,6 +107,11 @@ class MenuProviders(unittest.TestCase):
         self.actions["apply_windows"]({"layout":"floating"},dict(change="new",container=leaf))
         self.assertIn("[con_id=444] floating enable",calls)
 
+    def test_reload_uses_serialized_wallpaper_and_policy_restore(self):
+        with patch("subprocess.run") as run:
+            self.call("update.config.hyprland")
+            run.assert_called_once_with(["/usr/local/bin/omarchy-theme-engine.py", "restore"],env={},check=True)
+
     def test_unreadable_device_does_not_take_down_main_menu(self):
         self.menu["tools"] = lambda:{"routes": Mock(side_effect=PermissionError("device"))}
         rows = self.menu["MenuModel"]({"apps":{"label":"Apps"},"appearance":{},

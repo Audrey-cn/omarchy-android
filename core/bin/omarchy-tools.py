@@ -112,11 +112,41 @@ def gtk():
     return Gtk
 
 
+def dialog_english():
+    import runpy
+    engine = Path(__file__).resolve().with_name("omarchy-theme-engine.py")
+    return runpy.run_path(str(engine))["desktop_language"]() == "en"
+
+
+def emoji_choices(query):
+    import unicodedata
+    common = "😀😄😂🥹😊😍😘😎🙂😉😅🤣🥰🤗😭🤔👍👎👏🤝🙏💪👌👋❤💕🔥🎉✨✅🚀🌙"
+    words = {"笑":"smil", "爱":"heart", "心":"heart", "哭":"cry", "猫":"cat", "狗":"dog",
+             "手":"hand", "月":"moon", "赞":"thumbs up", "火":"fire", "花":"flower"}
+    query = words.get(query.strip(), query.strip().casefold())
+    choices = dict.fromkeys(common)
+    for first, last in ((0x1F600,0x1F64F),(0x1F300,0x1F5FF),(0x1F680,0x1F6FF),
+                        (0x1F900,0x1F9FF),(0x1FA70,0x1FAFF),(0x2600,0x27BF)):
+        choices.update(dict.fromkeys(map(chr, range(first, last+1))))
+    results = []
+    for glyph in choices:
+        label = unicodedata.name(glyph, "")
+        if label and (query == glyph or query in label.casefold()):
+            results.append((glyph, label.title()))
+    return results
+
+
+def style_dialog(dialog, entry=None, grid=False):
+    import runpy
+    helper = Path(__file__).resolve().with_name("omarchy-menu-actions.py")
+    runpy.run_path(str(helper))["prepare_dialog"](dialog, dialog.get_title(), entry, grid=grid)
+
+
 def prompt_text(prompt, accept, example=""):
     Gtk = gtk()
     dialog = Gtk.Dialog(title=prompt, modal=True)
     try:
-        dialog.add_button(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL)
+        dialog.add_button(("Cancel" if dialog_english() else "取消"), Gtk.ResponseType.CANCEL)
         dialog.add_button(accept, Gtk.ResponseType.OK)
         entry = Gtk.Entry()
         entry.set_placeholder_text(example)
@@ -125,6 +155,7 @@ def prompt_text(prompt, accept, example=""):
         entry.set_activates_default(True)
         dialog.set_default_response(Gtk.ResponseType.OK)
         dialog.get_content_area().pack_start(entry, True, True, 12)
+        style_dialog(dialog, entry)
         dialog.show_all()
         return entry.get_text().strip() if dialog.run() == Gtk.ResponseType.OK else ""
     finally:
@@ -136,8 +167,9 @@ def select_file(title, folder=False):
     action = Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN
     dialog = Gtk.FileChooserDialog(title=title, action=action)
     try:
-        dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        dialog.add_buttons(("Cancel" if dialog_english() else "取消"), Gtk.ResponseType.CANCEL, ("Open" if dialog_english() else "打开"), Gtk.ResponseType.OK)
         dialog.set_local_only(True)
+        style_dialog(dialog)
         if dialog.run() != Gtk.ResponseType.OK:
             return None
         name = dialog.get_filename()
@@ -388,25 +420,64 @@ class Tools:
             self.copy(data, sensitive=True)
 
     def emoji(self):
-        # GTK 3's built-in chooser supports search, recent choices and skin tones.
+        # A GTK 3 entry popover inherits the pre-floating tiled allocation on
+        # Sway. Keep results inside the dialog so they cannot extend off-screen.
         Gtk = gtk()
-        dialog = Gtk.Dialog(title=self.tr("选择表情", "Choose emoji"), modal=True)
+        title = self.tr("选择表情", "Choose emoji")
+        dialog = Gtk.Dialog(title=title, modal=True)
+        selected = []
         try:
-            dialog.add_button(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL)
+            dialog.add_button(self.tr("取消", "Cancel"), Gtk.ResponseType.CANCEL)
             dialog.add_button(self.tr("复制", "Copy"), Gtk.ResponseType.OK)
-            field = Gtk.Entry()
-            field.set_width_chars(28)
-            field.set_show_emoji_icon(True)
-            field.set_placeholder_text(self.tr("点击右侧表情图标", "Use the emoji button"))
-            dialog.get_content_area().pack_start(field, True, True, 10)
+            search = Gtk.SearchEntry()
+            search.set_placeholder_text(self.tr("搜索表情或英文名称", "Search emoji by name"))
+            grid = Gtk.Grid(row_spacing=4, column_spacing=4, column_homogeneous=True)
+            content = dialog.get_content_area()
+            content.pack_start(search, False, False, 6)
+            content.pack_start(grid, False, False, 8)
+            footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+            prev, count, nxt = Gtk.Button(label="←"), Gtk.Label(), Gtk.Button(label="→")
+            for w in (prev, count, nxt):
+                footer.pack_start(w, True, True, 0)
+            content.pack_start(footer, False, False, 4)
+            buttons = []
+            def select(button):
+                selected[:] = [button.get_label()]
+                dialog.response(Gtk.ResponseType.OK)
+            for pos in range(32):
+                button = Gtk.Button()
+                button.connect("clicked", select)
+                buttons.append(button)
+                grid.attach(button, pos % 8, pos // 8, 1, 1)
+            page = 0
+            def render(delta=0):
+                nonlocal page
+                matches = emoji_choices(search.get_text())
+                pages = max(1, (len(matches) + 31) // 32)
+                page = min(max(0, page + delta), pages - 1) if delta else 0
+                prev.set_sensitive(page > 0)
+                nxt.set_sensitive(page + 1 < pages)
+                count.set_text(f"{page+1} / {pages}" if matches else self.tr("无结果", "No matches"))
+                for i, button in enumerate(buttons, page*32):
+                    glyph, label = matches[i] if i < len(matches) else ("", "")
+                    button.set_label(glyph)
+                    button.set_sensitive(bool(glyph))
+                    button.set_tooltip_text(label)
+            search.connect("changed", lambda *_: render())
+            search.connect("activate", lambda *_: select(buttons[0]))
+            prev.connect("clicked", lambda *_: render(-1))
+            nxt.connect("clicked", lambda *_: render(1))
+            render()
+            style_dialog(dialog, search, grid=True)
             dialog.show_all()
-            field.grab_focus()
-            field.emit("insert-emoji")
-            value = field.get_text() if dialog.run() == Gtk.ResponseType.OK else ""
+            search.grab_focus()
+            if dialog.run() == Gtk.ResponseType.OK:
+                value = selected[0] if selected else buttons[0].get_label()
+                if value:
+                    dialog.hide()
+                    self.copy(value.encode())
         finally:
             dialog.destroy()
-        if value:
-            self.copy(value.encode())
 
     def clipboard_history(self):
         tr = self.tr

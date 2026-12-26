@@ -1,4 +1,4 @@
 {
-  "version": "1.0.39",
+  "version": "1.0.40",
   "changes": "Match the image menu order and language, preview and apply desktop fonts, configure Dock appearance and visibility, and route supported menu actions to Ubuntu desktop tools. Preserve personal configuration and protect image packages."
 }

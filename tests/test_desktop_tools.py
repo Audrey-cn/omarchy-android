@@ -32,6 +32,13 @@ class ToolsTest(unittest.TestCase):
                          wl_env=lambda: {"DISPLAY": ":0"}, execute_item_action=Mock())
         self.ui = tools.Tools(self.menu)
 
+    def test_emoji_search_has_stable_defaults_and_no_unknown_results(self):
+        first = tools.emoji_choices("")[:32]
+        self.assertEqual(len({c for c, _ in first}), 32)
+        self.assertEqual(tools.emoji_choices("赞")[0][0], "👍")
+        self.assertEqual(tools.emoji_choices("🚀")[0][0], "🚀")
+        self.assertEqual(tools.emoji_choices("not-a-real-emoji-name"), [])
+
     def test_routes_follow_dependencies_and_recording(self):
         with patch.object(tools.shutil, "which", return_value=None), \
              patch.object(Path, "is_char_device", return_value=False):

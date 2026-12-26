@@ -305,7 +305,9 @@ def execute(key, menu):
     elif group.startswith("appearance.branding.") or key in ("system.screensaver", "system.about"):
         brand(key, tr, engine)
     elif key == "update.config.hyprland":
-        subprocess.run(["swaymsg", "reload"], env=env, check=True)
+        # Use the same serialized reload as the keyboard panel. A bare reload
+        # can spawn an additional swaybg with no image and drop window policies.
+        subprocess.run(["/usr/local/bin/omarchy-theme-engine.py", "restore"], env=env, check=True)
     elif key in ("update.process.shell", "update.config.dock"):
         if key == "update.process.shell":
             menu["refresh_chrome"]()
@@ -327,6 +329,62 @@ def execute(key, menu):
         raise ValueError(key)
 
 
+def prepare_dialog(dialog, title, entry=None, grid=False):
+    """Style the GTK menu dialogs and give Sway a bounded floating container."""
+    from gi.repository import Gtk, Gdk, GLib
+    import re
+    engine = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-theme-engine.py")))
+    colors = engine["parse_toml"](str(HOME / ".config/omarchy/current/theme/colors.toml"))
+    def color(key, default):
+        value = colors.get(key, "")
+        return value if re.fullmatch(r"#[a-fA-F0-9]{6}", value) else default
+
+    bg = color("background", "#1a1b26")
+    fg = color("foreground", "#c0caf5")
+    accent = color("accent", "#7aa2f7")
+    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+    css = Gtk.CssProvider()
+    css.load_from_data(engine["desktop_css"](f"""
+        dialog {{ background-color: {bg}; color: {fg}; font-family: 'JetBrainsMono Nerd Font', sans-serif; }}
+        dialog button, dialog entry {{ background-image: none; background-color: alpha({fg}, .08);
+            border: 1px solid alpha({fg},.38); border-radius: 0; padding: 6px 12px; color: {fg}; }}
+        dialog button:hover, dialog entry:focus {{ border-color: {accent}; }}
+        #menu-title {{ color: {accent}; font-size: 14px; }}
+    """).encode())
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def cancel(_widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            dialog.response(Gtk.ResponseType.CANCEL)
+            return True
+        return False
+    dialog.connect("key-press-event", cancel)
+    if entry is not None:
+        entry.connect("key-press-event", cancel)
+        dialog.set_border_width(16)
+        dialog.set_default_size(*((560, 395) if grid else (460, 174)))
+        dialog.set_resizable(False)
+        entry.set_valign(Gtk.Align.CENTER)
+        heading = Gtk.Label(label=title, xalign=0)
+        heading.set_name("menu-title")
+        box = dialog.get_content_area()
+        box.pack_start(heading, False, False, 4)
+        box.reorder_child(heading, 0)
+
+    def float_own_window():
+        if dialog.get_mapped() and os.environ.get("SWAYSOCK"):
+            size = "460 px height 174 px" if entry is not None else "830 px height 520 px"
+            if grid:
+                size = "560 px height 395 px"
+            try:
+                subprocess.run(["swaymsg", "-q", f"[pid={os.getpid()}] floating enable, "
+                                f"resize set width {size}, move position center"], timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return False
+    dialog.connect("map", lambda *_: GLib.timeout_add(120, float_own_window))
+
+
 def brand(key, tr, engine):
     """Preview a local logo. No copying or changing the image's original artwork."""
     import gi
@@ -346,6 +404,7 @@ def brand(key, tr, engine):
             entry = Gtk.Entry(text=text, max_length=80, activates_default=True, margin=18)
             dialog.set_default_response(Gtk.ResponseType.OK)
             dialog.get_content_area().add(entry)
+            prepare_dialog(dialog, title, entry)
             dialog.show_all()
             ok = dialog.run() == Gtk.ResponseType.OK
             text = entry.get_text().strip()
@@ -361,6 +420,7 @@ def brand(key, tr, engine):
             for mime in ("image/png", "image/jpeg", "image/webp"):
                 images.add_mime_type(mime)
             dialog.add_filter(images)
+            prepare_dialog(dialog, title)
             path = dialog.get_filename() if dialog.run() == Gtk.ResponseType.OK else None
             dialog.destroy()
             if not path:
