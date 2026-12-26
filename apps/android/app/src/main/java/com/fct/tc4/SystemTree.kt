@@ -16,25 +16,19 @@ import java.security.MessageDigest
  */
 internal class SystemTree(private val app: Context, private val progress: (Int) -> Unit) {
     private val tar = File(app.applicationInfo.nativeLibraryDir, "lib__bin__tar__.so")
-    private val font = "usr/share/fonts/androidm"
+    private val font = SystemFontPlaceholder.PATH
+    private val fonts = SystemFontPlaceholder(app.dataDir, app.noBackupFilesDir, android.os.Process.myUid(),
+        stat = { file ->
+            val st = Os.lstat(file.path)
+            check(OsConstants.S_ISDIR(st.st_mode))
+            SystemFontPlaceholder.Info(st.st_dev, st.st_ino, st.st_uid, st.st_mode and 4095, st.st_mtime)
+        },
+        chmod = { dir, mode -> Os.chmod(dir.path, mode) })
 
-    // PRoot creates a mode-000 directory for Android fonts. Verify it is empty
-    // before excluding it, then recreate it with the same mode and timestamp.
-    private fun placeholder(root: File): File? {
-        val dir = File(root, font)
-        if (Files.notExists(dir.toPath(), NOFOLLOW_LINKS)) return null
-        if (dir.canonicalFile != dir.absoluteFile) return null
-        val stat = Os.lstat(dir.path)
-        if (!OsConstants.S_ISDIR(stat.st_mode) || stat.st_mode and 4095 != 0) return null
-        check(stat.st_uid == android.os.Process.myUid() && stat.st_dev == Os.stat(root.path).st_dev)
-        Os.chmod(dir.path, 448)
-        try {
-            check(dir.list()?.isEmpty() == true)
-        } finally {
-            Os.chmod(dir.path, 0)
-        }
-        return dir
-    }
+    fun needsReconciliation() = fonts.needsReconciliation()
+
+    /** Run under the maintenance lock before snapshot reconciliation can rename trees. */
+    fun reconcile() = fonts.reconcile()
 
     private fun process(args: List<String>, errors: File): Process {
         val builder = ProcessBuilder(args).redirectError(errors)
@@ -79,7 +73,7 @@ internal class SystemTree(private val app: Context, private val progress: (Int) 
 
     fun copy(root: File, target: File) {
         progress(R.string.maintenance_measuring)
-        val skip = placeholder(root)
+        val skip = fonts.inspect(root)
         // du never follows links. Reserve space for the package transaction as
         // well as a filesystem allocation margin. An ENOSPC still aborts safely.
         val kib = command(listOf("/system/bin/du", "-sk", root.path), ignoredPlaceholder = skip) {
@@ -114,7 +108,7 @@ internal class SystemTree(private val app: Context, private val progress: (Int) 
 
     fun digest(root: File): String {
         progress(R.string.maintenance_verifying)
-        val skip = placeholder(root)
+        val skip = fonts.inspect(root)
         val md = MessageDigest.getInstance("SHA-256")
         if (skip != null) md.update("empty:$font:0:${Os.lstat(skip.path).st_mtime}\n".toByteArray())
         command(source(root, skip != null, "gnu")) { proc ->
