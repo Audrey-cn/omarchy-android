@@ -30,8 +30,11 @@ def digest(path):
 
 def isolated_bridge(bridge):
     # The initial image always binds 18901. Only admit verified split-port pairs.
-    return (digest(bridge) == "bc8ed1cfa9a289860ca322f66bf4eea9e98d6ed16ecedb64dfcce27d2e7eaeef"
-            and digest(bridge.resolve().with_name("omarchy_session.py")) ==
+    known = {
+        "bc8ed1cfa9a289860ca322f66bf4eea9e98d6ed16ecedb64dfcce27d2e7eaeef",  # original split port
+        "8e034df15c27378ec9087577a664ecb4ba928b13200094c33ed09e9cb963b1d6",  # exact key chords
+    }
+    return (digest(bridge) in known and digest(bridge.resolve().with_name("omarchy_session.py")) ==
             "949ac60d5590682d5b9f6db3b3e751a33b2c243a619e8fc2694fa87e465f8c9a")
 
 
