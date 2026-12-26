@@ -13,6 +13,8 @@ import java.nio.file.Files
 
 /** A guest can request the confirmation screen, never authorize an upgrade. */
 internal object SystemUpdateRequest {
+    @Volatile var menuSession: String? = null
+        private set
     private var observer: FileObserver? = null
 
     fun install(app: Application): String {
@@ -35,6 +37,9 @@ internal object SystemUpdateRequest {
                 }
             }
         }
+        // A fresh marker lets an upgraded guest detect support without guessing by version.
+        File(dir, "menu-v1").createNewFile()
+        menuSession = dir.name
         observer = watch
         watch.startWatching()
         return "export OMARCHY_ANDROID_UPDATES=$guest PATH=$guest:\$PATH"

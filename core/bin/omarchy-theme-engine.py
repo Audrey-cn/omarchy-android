@@ -16,6 +16,7 @@ import glob
 import hashlib
 import json
 import re
+import runpy
 import shutil
 import struct
 import subprocess
@@ -949,7 +950,8 @@ def desktop_env(env):
         result["TZ"] = region["timezone"]
     editor = region.get("editor")
     if editor in ("vi", "vim", "nvim", "nano", "micro", "code", "codium", "helix", "hx", "emacs",
-                  "cursor", "sublime_text", "zed"):
+                  "cursor", "sublime_text", "subl", "zed", "zeditor", "plain", "mousepad", "gedit",
+                  "gnome-text-editor", "omarchy-plain"):
         path = result.get("PATH")
         if editor == "helix" and not shutil.which(editor, path=path):
             editor = "hx"
@@ -958,8 +960,18 @@ def desktop_env(env):
     return result
 
 
-def desktop_css(css, family=None):
+def desktop_css(css, family=None, *, appearance=True):
     """Only transform our in-memory template. Preserve Nerd and CJK fallbacks."""
+    if appearance:
+        region = _desktop_region()
+        corners = region.get("gtk-corners")
+        if corners in ("sharp", "rounded"):
+            radius = "0" if corners == "sharp" else "12px"
+            css = re.sub(r"border-radius:\s*\d+(?:px)?;", f"border-radius: {radius};", css)
+        animations = region.get("gtk-animations")
+        if isinstance(animations, bool):
+            duration = "120ms" if animations else "0ms"
+            css += f"\nbutton, #entry, flowboxchild {{ transition: background-color {duration} ease; }}\n"
     family = desktop_font() if family is None else family
     if not family or family == "JetBrainsMono Nerd Font":
         return css
@@ -971,14 +983,14 @@ def menu_css(palette, template, family=None):
     # Mirror the shell's menu palette and type scale at launch. Keep the
     # published 1.0.35/36 template stable so old factory files stay recognizable.
     fg, accent = palette["foreground"], palette["accent"]
-    return desktop_css(template, family) + f"""
+    return desktop_css(template + f"""
 window {{ border: 2px solid {fg}; border-radius: 0; font-size: 12px; }}
 #outer-box {{ margin: 18px; }}
 #input {{ font-size: 14px; border-radius: 0; }}
 #entry {{ padding: 9px 12px; border-radius: 0; border-left: none; }}
 #entry:selected {{ background-color: alpha({fg}, 0.08); border-left: none; }}
 #entry:selected #text {{ color: {accent}; font-weight: normal; }}
-"""
+""", family)
 
 
 def font_preview(font, runtime="/tmp"):
@@ -1111,7 +1123,7 @@ def temporary_panel_file(runtime, tool, extension, contents):
 
 
 def runtime_waybar(config, style, defaults, partial, runtime):
-    base = desktop_css(defaults[str(style)])
+    base = desktop_css(defaults[str(style)], appearance=False)
     modules = json.loads(defaults[str(config)])
     position = bar_setting("position") or "top"
     modules["position"] = position
@@ -1141,6 +1153,16 @@ def runtime_waybar(config, style, defaults, partial, runtime):
 window#waybar {{ background-color: {BAR_BACKGROUNDS[background]}; }}
 window#waybar * {{ background-color: transparent; }}
 """
+    # Optional guest features must never leave a partially modified bar.
+    try:
+        adapter = Path(__file__).resolve().with_name("omarchy-noble.py")
+        if adapter.is_file():
+            candidate = json.loads(json.dumps(modules))
+            runpy.run_path(str(adapter))["extend_waybar"](candidate, vertical)
+            json.dumps(candidate)
+            modules = candidate
+    except Exception as exc:
+        print(f"Using standard Waybar modules: {exc}", file=sys.stderr)
     if modules != json.loads(defaults[str(config)]):
         config = temporary_panel_file(runtime, "waybar", ".jsonc", json.dumps(modules, ensure_ascii=False))
     if partial or vertical or background or style.read_text(encoding="utf-8") != base:

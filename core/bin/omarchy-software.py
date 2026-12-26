@@ -21,7 +21,51 @@ APPS = Path("/root/.local/share/applications")
 STATUS = Path("/var/lib/dpkg/status")
 BASE = Path("/usr/share/doc/omarchy-image/packages.tsv")
 LISTS = Path("/var/lib/apt/lists")
+APT_RECOVERY = Path("/var/lib/omarchy-android/removed-packages")
 BACKGROUNDS = Path("/usr/lib/omarchy-android/desktop/defaults/theme-backgrounds.json")
+# Official Linux ARM64 binary assets only. Review size and SHA-256 with the
+# publisher's release metadata when updating. No package manager hooks or installers.
+CLI_HOME = Path("/opt/omarchy-android/cli")
+CLI_BIN = Path("/usr/local/bin")
+CLI = {
+    "ai.cli.claude": ("Claude Code", "claude", "2.1.352", 343139912,
+        "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/"
+        "claude-code-releases/2.1.352/linux-arm64/claude",
+        "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588"),
+    "development.zig": ("Zig", "zig", "0.15.2", 49471996,
+        "https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz",
+        "958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f"),
+    "ai.cli.codex": ("Codex CLI", "codex", "rust-v0.180.0", 165824016,
+        "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-npm-linux-arm64-0.180.0.tgz",
+        "c023b0091a4ecbd300f3dccdda38c65b325149569afd3b23878a151ee6372c12"),
+    "ai.cli.copilot": ("GitHub Copilot CLI", "copilot", "v1.0.129", 182604262,
+        "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-linux-arm64.tar.gz",
+        "cf54443fc1a324fa72eb1a5a94f22f622252b54bf43af7c9d8e892f155ea6701"),
+    "ai.cli.opencode": ("OpenCode CLI", "opencode", "v2.6.7", 127608651,
+        "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64.tar.gz",
+        "0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184"),
+    "ai.cli.crush": ("Crush", "crush", "v1.2.1", 30723445,
+        "https://github.com/charmbracelet/crush/releases/download/v1.2.1/crush_1.2.1_Linux_arm64.tar.gz",
+        "988af6b6c4919405dd599a90b8c7abe51bfc1466cb4cc2fa5589dc43d1055207"),
+    "ai.cli.kimi": ("Kimi CLI", "kimi", "1.52.0", 92857860,
+        "https://github.com/MoonshotAI/kimi-cli/releases/download/1.52.0/kimi-1.52.0-aarch64-unknown-linux-gnu.tar.gz",
+        "9e06eea96273600aed485b1f0bedda95b7084db4f22cf28614fe20138933507a"),
+    "cli.basecamp": ("Basecamp CLI", "basecamp", "v0.35.0", 16519890,
+        "https://github.com/basecamp/basecamp-cli/releases/download/v0.35.0/basecamp_0.35.0_linux_arm64.tar.gz",
+        "1130707f80a4460bae27957eb83115d8affaff9c2996468bb88bb0a01f215b66"),
+    "cli.hey": ("HEY CLI", "hey", "v1.15.0", 13114204,
+        "https://github.com/basecamp/hey-cli/releases/download/v1.15.0/hey_1.15.0_linux_arm64.tar.gz",
+        "de177e25d069cbd01857966c770033f617bb8843ea7a5f1377a16876eecd5c23"),
+    "development.javascript.bun": ("Bun", "bun", "bun-v1.5.0", 76281633,
+        "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip",
+        "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"),
+    "development.javascript.deno": ("Deno", "deno", "v2.9.10", 40843093,
+        "https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip",
+        "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c"),
+    "development.php.symfony": ("Symfony CLI", "symfony", "v5.23.0", 6252682,
+        "https://github.com/symfony-cli/symfony-cli/releases/download/v5.23.0/symfony-cli_linux_arm64.tar.gz",
+        "ab97404531df3f12f79e9d7e87c266b4bfcca323f7592773b2e7fcc48fe0e3f5"),
+}
 # Only the named Ubuntu package(s), not arbitrary upstream action arguments.
 # These names were checked against Noble main/universe binary-arm64.
 APT = {
@@ -44,6 +88,9 @@ APT = {
     "terminal.foot": ("Foot", "foot"),
     "terminal.kitty": ("Kitty", "kitty"),
     "gaming.retroarch": ("RetroArch", "retroarch"),
+    "gaming.lutris": ("Lutris (ARM64, no Wine)", "lutris"),
+    "gaming.tools": ("MangoHud (Vulkan / OpenGL)", "mangohud"),
+    "style.icons": ("Breeze Icon Theme", "breeze-icon-theme"),
 }
 WEB = {
     "ai.desktop.amp": ("Amp", "https://ampcode.com"),
@@ -75,6 +122,7 @@ DEBS = {
 FONTS = {
     "cascadia": ("Cascadia Mono", "CascadiaMono"),
     "meslo": ("Meslo LG Mono", "Meslo"),
+    "maple": ("Maple Mono NF CN", "MapleMono-NF-CN"),
     "fira": ("Fira Code", "FiraCode"),
     "victor": ("Victor Mono", "VictorMono"),
     "bitstream": ("Bitstream Vera Mono", "BitstreamVeraSansMono"),
@@ -219,13 +267,244 @@ def adapter(name):
     return path.is_file() and os.access(path, os.X_OK)
 
 
+# Only commands already present in the guest may be offered as terminal
+# launchers. The menu never accepts an arbitrary Exec string from upstream.
+TERMINAL_APPS = {
+    "btop": "btop", "lazygit": "Lazygit", "nvim": "Neovim",
+    "htop": "htop", "vim": "Vim", "ranger": "Ranger", "ncdu": "ncdu",
+}
+
+
+def tui_entry(tool):
+    name = TERMINAL_APPS[tool]
+    path = launcher("omarchy-tui-" + tool)
+    return path, (f"[Desktop Entry]\nName={name} (TUI)\nExec={tool}\nTryExec={tool}\n"
+                  "Type=Application\nIcon=utilities-terminal\nTerminal=true\n"
+                  "X-Omarchy-Managed=TUI\nCategories=Utility;\n").encode()
+
+
+def tui_choices(remove):
+    if not safe_directory():
+        return []
+    choices = []
+    for tool in TERMINAL_APPS:
+        path, data = tui_entry(tool)
+        if remove:
+            try:
+                if (not path.is_symlink() and path.is_file() and path.stat().st_size == len(data)
+                        and path.read_bytes() == data):
+                    choices.append(tool)
+            except OSError:
+                continue
+        elif has(tool) and not os.path.lexists(path):
+            choices.append(tool)
+    return choices
+
+
+def change_tui(remove):
+    tool = choose("选择终端应用", tui_choices(remove))
+    path, data = tui_entry(tool)
+    ask(("仅移除快捷方式 " if remove else "创建终端应用快捷方式 ") + path.name + "？")
+    if tool not in tui_choices(remove):
+        raise ValueError("快捷方式或应用状态已变化")
+    if remove:
+        path.unlink()
+    else:
+        APPS.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as out:
+            out.write(data)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with path.open("rb") as src:
+        for chunk in iter(lambda: src.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def cli_state(slug, verify=False):
+    _, tool, version, _, _, checksum = CLI[slug]
+    link = CLI_BIN / tool
+    target = CLI_HOME / tool
+    saved = CLI_HOME / (tool + ".removed")
+    if any(p.is_symlink() for d in (CLI_HOME, CLI_BIN) for p in (d, *d.parents)):
+        return "conflict"
+    active = os.path.lexists(target)
+    if active and os.path.lexists(saved):
+        return "conflict"
+    if active:
+        if not link.is_symlink() or os.readlink(link) != str(target / tool):
+            return "conflict"
+    elif os.path.lexists(link) or shutil.which(tool):
+        return "external"
+    elif not os.path.lexists(saved):
+        return "missing"
+    folder = target if active else saved
+    binary = folder / tool
+    receipt = folder / ".omarchy.json"
+    try:
+        if (folder.is_symlink() or not folder.is_dir() or binary.is_symlink() or not binary.is_file()
+                or not os.access(binary, os.X_OK) or receipt.is_symlink() or not receipt.is_file()
+                or receipt.stat().st_size > 1024):
+            return "conflict"
+        meta = json.loads(receipt.read_text())
+        if (not isinstance(meta, dict) or meta.get("route") != slug or meta.get("version") != version
+                or meta.get("archive") != checksum or meta.get("size") != binary.stat().st_size
+                or (verify and meta.get("binary") != sha256(binary))):
+            return "conflict"
+    except (ValueError, OSError):
+        return "conflict"
+    return "active" if active else "saved"
+
+
+def unpack_cli(tool, archive, folder):
+    """Extract only the expected command and known support files. Never run hooks."""
+    target = folder / tool
+    if tool == "claude":
+        archive.rename(target)
+    elif zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as z:
+            matches = [i for i in z.infolist() if Path(i.filename).name == tool and not i.is_dir()]
+            if len(matches) != 1:
+                raise ValueError("未找到唯一的命令文件")
+            with z.open(matches[0]) as src, target.open("xb") as out:
+                shutil.copyfileobj(src, out)
+    else:
+        with tarfile.open(archive, "r:*") as tar:
+            for member in tar:
+                path = Path(member.name)
+                if not member.isfile() or path.is_absolute() or ".." in path.parts:
+                    continue
+                if tool == "zig" and len(path.parts) >= 3 and path.parts[1] == "lib":
+                    dest = folder.joinpath(*path.parts[1:])
+                elif tool == "codex" and path.parent.name == "codex-resources":
+                    dest = folder / "codex-resources" / path.name
+                elif path.name == tool:
+                    dest = target
+                else:
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(member) as src, dest.open("xb") as out:
+                    shutil.copyfileobj(src, out)
+                dest.chmod(0o755 if member.mode & 0o111 else 0o644)
+    with target.open("rb") as src:
+        header = src.read(20)
+    if not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != b"\xb7\x00":
+        raise ValueError("归档中不是 ARM64 Linux 命令")
+    if tool == "zig" and not (folder / "lib/std/std.zig").is_file():
+        raise ValueError("Zig 标准库不完整")
+    target.chmod(0o755)
+
+
+def change_cli(slug, remove):
+    title, tool, version, size, url, digest = CLI[slug]
+    link, target, saved = CLI_BIN / tool, CLI_HOME / tool, CLI_HOME / (tool + ".removed")
+    state = cli_state(slug)
+    if remove and state == "active":
+        ask(f"移除 {title} {version} 的命令入口？安装目录保留在 {saved}，可离线恢复。")
+        if cli_state(slug, verify=True) != state:
+            raise ValueError("命令已变化，保留原文件")
+        target.rename(saved)
+        try:
+            if not link.is_symlink() or os.readlink(link) != str(target / tool):
+                raise ValueError("链接已变化，已停止")
+            link.unlink()
+        except (OSError, ValueError):
+            saved.rename(target)
+            raise
+        return
+    if remove or state not in ("missing", "saved"):
+        raise ValueError("没有可安全修改的命令入口")
+    if state == "saved":
+        ask(f"从本地备份恢复 {title} {version}？")
+        if cli_state(slug, verify=True) != state:
+            raise ValueError("本地备份已变化")
+        saved.rename(target)
+    else:
+        print(url, digest, sep="\nSHA-256 ")
+        ask(f"下载并安装 {title} {version}（{size // 1048576} MiB）到 {target}？")
+        if cli_state(slug) != state:
+            raise ValueError("已有同名命令，已保留")
+        CLI_HOME.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=CLI_HOME) as tmp:
+            archive, folder = Path(tmp) / "asset", Path(tmp) / "stage"
+            folder.mkdir()
+            command("curl", "--proto", "=https", "--proto-redir", "=https", "--max-filesize",
+                    str(size), "--retry", "2", "-fL", "-o", archive, url)
+            if archive.stat().st_size != size or sha256(archive) != digest:
+                raise ValueError("下载文件大小或 SHA-256 不符")
+            unpack_cli(tool, archive, folder)
+            meta = dict(route=slug, version=version, archive=digest, size=(folder / tool).stat().st_size,
+                        binary=sha256(folder / tool))
+            (folder / ".omarchy.json").write_text(json.dumps(meta))
+            if cli_state(slug) != state:
+                raise ValueError("安装位置已变化，已停止")
+            folder.rename(target)
+    try:
+        link.symlink_to(target / tool)
+    except OSError:
+        target.rename(saved)
+        raise
+    print("已创建命令入口", link)
+
+
+# Platform-specific limits on the remaining Arch actions. An installer must be
+# reviewed independently of the similarly named web site, CLI or desktop app.
+LIMITS = {
+    "aur": "AUR 需要 Arch 的包管理器，Noble 仅使用已配置的 APT 软件源",
+    "windows": "该 Windows 虚拟机方案依赖 KVM 与宿主设备访问，PRoot 不提供",
+    "factory-reset": "上游恢复出厂依赖 Btrfs 快照，请使用 Android 维护页的备份和恢复",
+    "theme": "内置主题归桌面组件所有，未提供可独立识别的外部主题卸载记录",
+    "browser.brave": "官方可提供 ARM64 包，但尚未核实 PRoot 的 Chromium 沙盒，不能默认禁用沙盒",
+    "browser.chromium": "内置 Chromium 128 归浏览器运行时所有，不能作为单独软件包卸载",
+    "development.docker-dbs": "需要可用的 Docker 守护进程，PRoot 未提供容器运行服务",
+    "development.elixir.phoenix": "Phoenix 需要单独校验 phx_new 归档和 Mix 环境，安装 Elixir 不会提供 Phoenix",
+    "development.php.laravel": "Laravel 安装器需要独立的 Composer 依赖管理，不能只安装 PHP",
+    "gaming.xbox-controllers": "xpadneo 依赖宿主内核模块和蓝牙设备访问，须在 Android 管理手柄",
+    "gaming.vibes": "尚无经验证的 Game Vibes 包来源和可安全移除的游戏清单",
+    "gaming.retro-launcher": "创建游戏入口需要已安装的 RetroArch、兼容的核心和本地游戏文件",
+    "service.nordvpn": "需要 Android 的 VPN 权限和网络接口，Linux 服务不可代管",
+    "service.ssh-agent": "SSH Agent 是会话进程，不卸载共享的 OpenSSH 客户端或删除密钥",
+    "security.sshd": "OpenSSH 服务由 Pocket Server 管理，保留它的配置和密钥",
+    "security.sudoless-docker": "PRoot 未配置 Docker 守护进程，不能以删除用户组代替",
+    "security.fido2": "宿主安全密钥和登录策略不归此容器管理",
+    "security.fingerprint": "指纹和解锁凭据由 Android 管理",
+    "ai.desktop.hermes": "已有 Hermes 目录可能包含个人插件，缺少可逆的目录归属记录",
+    "ai.desktop.openclaw": "桌面入口还需要网关与 Control UI，不能只安装 OpenClaw CLI",
+    "ai.desktop.opencode": "OpenCode Desktop 的 ARM64 包尚未验证维护脚本和 PRoot 图形依赖，可单独安装 CLI",
+    "ai.cli.ollama": "Ollama 还需要配套库和推理服务，目前只识别已有的 ollama 命令",
+    "editor.cursor": "上游 Cursor ID 与 Grok Build 标签不相符，需确认产品与 ARM64 发行物",
+    "cli.cloudflare": "Cloudflare CLI 不是 cloudflared 隧道服务，缺少经过验证的对应工具包",
+}
+CATEGORY_LIMITS = {
+    "ai": "缺少经校验的 Linux ARM64 发行物，不运行上游安装脚本",
+    "browser": "未验证该浏览器的 ARM64 安装包和 PRoot 沙盒机制",
+    "editor": "未验证该编辑器的 ARM64 安装包与本桌面启动方式",
+    "terminal": "没有已核实的 Noble ARM64 终端包及 Wayland 启动适配",
+    "cli": "没有已核实的 Noble 软件包或固定摘要的 ARM64 命令",
+    "gaming": "缺少与 ARM64 PRoot 兼容的启动器或运行支持，不能代装其他游戏",
+    "dictation": "该语音输入服务没有已登记的本地安装记录，保留录音和模型数据",
+}
+
+
+def limitation(slug, removing):
+    label = slug.rsplit(".", 1)[-1]
+    note = LIMITS.get(slug)
+    if not note and removing:
+        note = "没有该项目专属的受管安装记录，不按相似的软件包名或快捷方式卸载"
+    if not note:
+        note = CATEGORY_LIMITS.get(slug.split(".", 1)[0], "操作所需组件尚不可用")
+    return label + " · " + note
+
+
 @functools.lru_cache(maxsize=1)
 def catalog():
     """One read-only snapshot per menu process. No network, APT or user actions."""
     result = {}
     for prefix, extra in (("install.", INSTALL_ONLY), ("remove.", REMOVE_ONLY)):
         for slug in BOTH + extra:
-            reason = "此平台没有已核实的安装方式" if prefix == "install." else "没有可安全识别的卸载目标"
+            reason = limitation(slug, prefix == "remove.")
             result[prefix + slug] = dict(label=slug, label_en=slug, available=False, reason=reason, kind="unsupported")
     if not noble():
         for item in result.values():
@@ -233,6 +512,9 @@ def catalog():
         return result
     installed, blocked = packages()
     apt = bool(installed) and has("apt-get", "apt-cache", "dpkg")
+    indexed = any(LISTS.glob("*_Packages*"))
+    apt_zh = "（Ubuntu 软件包）" if indexed else "（需联网刷新 APT）"
+    apt_en = " (Ubuntu packages)" if indexed else " (refresh APT first)"
     shell = adapter("omarchy-installer.sh")
     web = shell and safe_directory() and adapter("omarchy-launch-webapp") and adapter("omarchy-browser")
 
@@ -244,17 +526,23 @@ def catalog():
 
     def remove(slug, name, pkg):
         allowed = apt and pkg in installed and pkg not in blocked
+        reason = (f"未安装 {pkg}" if pkg not in installed else
+                  f"{pkg} 属于初始镜像、受保护的包或缺少可核对的安装基线" if pkg in blocked else
+                  "需要可用的 APT 与 dpkg")
         add("remove." + slug, f"{name}（只移除 {pkg}）", f"{name} (remove {pkg} only)",
-            "remove-package", allowed, "镜像自带、受保护或尚未安装")
+            "remove-package", allowed, reason)
 
     for slug, (name, text) in APT.items():
         targets = text.split()
         if all(t in installed for t in targets):
             add("install." + slug, name + "（已安装，查看版本）", name + " (installed versions)", "versions")
         else:
-            add("install." + slug, name + "（Ubuntu 软件包）", name + " (Ubuntu packages)", "apt", apt)
-        remove(slug, name, targets[0])
-    add("install.package", "搜索并安装 Ubuntu 软件包", "Find and install a package", "find", apt and has("fzf"))
+            add("install." + slug, name + apt_zh, name + apt_en, "apt", apt,
+                "需要可用的 dpkg 状态和 APT 工具")
+        remove("icons" if slug == "style.icons" else slug, name, targets[0])
+    add("install.package", "搜索并安装 Ubuntu 软件包" + ("" if indexed else apt_zh),
+        "Find and install a package" + ("" if indexed else apt_en), "find", apt and has("fzf"),
+        "需要可用的 dpkg 状态、APT 工具和 fzf")
     add("remove.package", "选择移除新增的软件包", "Remove an added package", "remove-package",
         apt and has("fzf") and bool(set(installed) - blocked), "没有可移除的新增软件包")
     for slug, (name, pkg) in DEBS.items():
@@ -266,6 +554,9 @@ def catalog():
         else:
             add("install." + slug, name, name, "adapter", tools)
         remove(slug, name, pkg)
+    if "brave-browser" in installed:
+        add("install.browser.brave", "Brave（已安装，查看版本）", "Brave (installed version)", "versions")
+    remove("browser.brave", "Brave", "brave-browser")
     for slug, (name, url) in WEB.items():
         add("install." + slug, name + "（网页快捷方式）", name + " (web shortcut)", "web",
             web and not os.path.lexists(launcher(name)), "已有同名入口或网页组件不可用")
@@ -289,9 +580,29 @@ def catalog():
         add("install.service.tailscale", "Pocket Server · OpenSSH、WayVNC、Tailscale", "Pocket Server · OpenSSH, WayVNC, Tailscale",
             "adapter", shell and apt and has("curl", "flock"))
     remove("service.tailscale", "Tailscale", "tailscale")
-    for cli in ("claude", "codex", "opencode", "ollama"):
-        if has(cli):
-            add("install.ai.cli." + cli, cli + "（已安装，查看路径）", cli + " (installed path)", "path")
+    for slug, (title, tool, version, size, _, _) in CLI.items():
+        state = cli_state(slug)
+        label = title + " " + version
+        if state == "active":
+            add("install." + slug, label + "（已安装，查看路径）", label + " (installed path)", "path")
+        elif state == "saved":
+            add("install." + slug, label + "（离线恢复）", label + " (restore offline)", "cli")
+        else:
+            reason = {"missing": "需要 curl 和可用的命令目录",
+                      "conflict": "命令路径、安装目录或记录不符，保留原文件",
+                      "external": "已有同名命令或入口，保留原安装"}[state]
+            add("install." + slug, f"{label}（{size // 1048576} MiB）", f"{label} ({size // 1048576} MiB)",
+                "cli", state == "missing" and has("curl") and CLI_BIN.is_dir(), reason)
+        blocked_reason = {"missing": "尚未安装", "conflict": "安装记录或入口已改变，不能安全移除",
+                          "external": "同名命令不属于本安装器", "saved": "已离线保留，可从安装菜单恢复"}
+        add("remove." + slug, title + "（保留本地备份）", title + " (keep offline backup)",
+            "remove-cli", state == "active", title + " · " + blocked_reason.get(state, ""))
+    if has("ollama"):
+        add("install.ai.cli.ollama", "Ollama（已安装，查看路径）", "Ollama (installed path)", "path")
+    add("install.tui", "创建终端应用快捷方式", "Create a terminal app shortcut",
+        "tui", bool(tui_choices(False)), "没有可添加的终端应用，已有入口会保留")
+    add("remove.tui", "移除终端应用快捷方式", "Remove a terminal app shortcut",
+        "tui", bool(tui_choices(True)), "没有本项目创建且内容未被修改的终端快捷方式")
     add("install.browser.omarchy", "打开 Omarchy Browser (WebKitGTK)", "Open Omarchy Browser (WebKitGTK)",
         "open", adapter("omarchy-browser") and "gir1.2-webkit2-4.1" in installed)
     chromium = adapter("omarchy-playwright128") and os.access(
@@ -359,20 +670,52 @@ def choose(prompt, names):
     return names[int(selection) - 1]
 
 
+def removal_records():
+    """Show previous versions separately. Only APT may resolve them, from configured sources."""
+    if any(p.is_symlink() for p in (APT_RECOVERY, *APT_RECOVERY.parents)):
+        return {}
+    records = {}
+    for file in APT_RECOVERY.glob("*.json"):
+        if not PACKAGE.fullmatch(file.stem) or file.is_symlink() or not file.is_file():
+            continue
+        try:
+            if file.stat().st_size > 2048:
+                continue
+            item = json.loads(file.read_text())
+            if (isinstance(item, dict) and item.get("package") == file.stem
+                    and isinstance(item.get("version"), str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+.:~-]{0,160}", item["version"])):
+                records[file.stem] = item["version"]
+        except (OSError, ValueError):
+            continue
+    return records
+
+
 def install_packages(slug):
     if not any(LISTS.glob("*_Packages*")):
         ask("本机没有 APT 索引。使用当前已配置的软件源刷新索引？")
         command("apt-get", "update", "--error-on=any")
     installed, _ = packages()
+    restore = ""
     if slug == "package":
         choices = sorted({n for n in command("apt-cache", "pkgnames", capture=True).splitlines()
                           if PACKAGE.fullmatch(n) and n not in installed})
-        names = [choose("搜索要安装的软件包", choices)]
+        previous = removal_records()
+        recover = {f"{n} · 尝试恢复 {previous[n]}": n for n in choices if n in previous}
+        selected = choose("搜索要安装的软件包", list(recover) + choices)
+        if selected in recover:
+            name = recover[selected]
+            names = [name]
+            restore = name + "=" + previous[name]
+            print("仅当当前软件源仍提供该版本时才能恢复。普通条目可安装当前候选版本。")
+        else:
+            names = [selected]
     else:
         names = [name for name in APT[slug][1].split() if name not in installed]
     if not names:
         raise ValueError("这些软件包已经安装")
-    args = ("--no-remove", "--no-install-recommends", "install", *names)
+    requested = [restore] if restore else names
+    args = ("--no-remove", "--no-install-recommends", "install", *requested)
     plan = command("apt-get", "-s", *args, capture=True)
     print(plan)
     changes = set(re.findall(r"^Inst ([^ :]+)", plan, re.M))
@@ -380,7 +723,7 @@ def install_packages(slug):
         raise ValueError("安装计划与所选软件包不符，已停止")
     if changes & set(installed):
         raise ValueError("需要先升级现有软件包，请在维护页完成系统更新后重试")
-    ask("按上面列出的依赖计划安装 " + " ".join(names) + "？")
+    ask("按上面列出的依赖计划安装 " + " ".join(requested) + "？")
     command("apt-get", *args)
 
 
@@ -390,6 +733,10 @@ def remove_package(slug):
         name = choose("移除哪个新增软件包", sorted(set(installed) - blocked))
     elif slug == "service.tailscale":
         name = "tailscale"
+    elif slug == "icons":
+        name = APT["style.icons"][1]
+    elif slug == "browser.brave":
+        name = "brave-browser"
     elif slug in DEBS:
         name = DEBS[slug][1]
     else:
@@ -406,7 +753,18 @@ def remove_package(slug):
     if latest.get(name) != installed[name] or name in protected:
         raise ValueError("软件包状态已改变，请重新选择")
     # dpkg cannot expand a name to a regex or remove a reverse dependency.
-    command("dpkg", "--remove", name)
+    if any(p.is_symlink() for p in (APT_RECOVERY, *APT_RECOVERY.parents)):
+        raise ValueError("卸载记录目录不可安全写入")
+    APT_RECOVERY.mkdir(parents=True, exist_ok=True)
+    receipt = APT_RECOVERY / (name + ".json")
+    if os.path.lexists(receipt) and name not in removal_records():
+        raise ValueError("保留已有的非受管记录，取消卸载")
+    with tempfile.TemporaryDirectory(dir=APT_RECOVERY) as tmp:
+        staged = Path(tmp) / "record"
+        staged.write_text(json.dumps({"package": name, "version": installed[name]}))
+        command("dpkg", "--remove", name)
+        staged.replace(receipt)
+    print("已保存软件包名和版本。可在软件包搜索中尝试恢复原版本，取决于当前软件源。")
 
 
 def validate_web(name, url):
@@ -511,7 +869,8 @@ def install_archive(slug):
                 raise ValueError("Helix 缺少可执行文件")
         else:
             name = FONTS[slug.rsplit(".", 1)[1]][1]
-            verified_asset("ryanoasis/nerd-fonts", name + ".zip", archive)
+            repo = "subframe7536/maple-font" if name == "MapleMono-NF-CN" else "ryanoasis/nerd-fonts"
+            verified_asset(repo, name + ".zip", archive)
             with zipfile.ZipFile(archive) as fonts:
                 for member in fonts.infolist():
                     basename = Path(member.filename).name
@@ -545,13 +904,19 @@ def run(key):
             names = APT[slug][1].split()
         elif slug in DEBS:
             names = [DEBS[slug][1]]
+        elif slug == "browser.brave":
+            names = ["brave-browser"]
         else:
             names = ["openssh-server", "wayvnc", "tailscale"]
         installed, _ = packages()
         for name in names:
             print(name, installed[name])
     elif kind == "path":
-        print(shutil.which(slug.split(".")[-1]))
+        print(CLI_BIN / CLI[slug][1] if slug in CLI else shutil.which("ollama"))
+    elif kind in ("cli", "remove-cli"):
+        change_cli(slug, kind == "remove-cli")
+    elif kind == "tui":
+        change_tui(key.startswith("remove."))
     elif kind in ("apt", "find"):
         install_packages(slug)
     elif kind == "remove-package":

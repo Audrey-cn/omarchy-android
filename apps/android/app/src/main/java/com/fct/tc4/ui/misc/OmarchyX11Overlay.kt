@@ -673,6 +673,8 @@ object OmarchyX11Overlay {
             attached = false
             onPause()
             cancelOnboardingProbe()
+            desktopPrompt?.dismiss()
+            desktopPrompt = null
             mainHandler.removeCallbacks(queuePollTask)
             startupTasks.forEach { mainHandler.removeCallbacks(it) }
             startupTasks.clear()
@@ -913,16 +915,57 @@ object OmarchyX11Overlay {
             scheduleResize(fullW, max(320, fullH - imeH))
         }
 
+        private fun confirmDesktopRequest(request: JSONObject, created: Long) {
+            val owner = com.fct.tc4.SystemUpdateRequest.menuSession ?: return
+            if (request.optString("session") != owner || System.currentTimeMillis() - created !in 0L..5000L ||
+                !activity.hasWindowFocus() || activity.isFinishing || activity.isDestroyed) return
+            // A guest may only request a visible native prompt. Never accept arbitrary intents,
+            // settings values, or an affirmative reply from the guest.
+            val action = request.optString("target")
+            val (description, screen) = when (action) {
+                "wifi" -> R.string.omarchy_menu_wifi to Settings.ACTION_WIFI_SETTINGS
+                "bluetooth" -> R.string.omarchy_menu_bluetooth to Settings.ACTION_BLUETOOTH_SETTINGS
+                "time" -> R.string.omarchy_menu_time to Settings.ACTION_DATE_SETTINGS
+                "security" -> R.string.omarchy_menu_security to Settings.ACTION_SECURITY_SETTINGS
+                "background" -> R.string.omarchy_menu_background to null
+                "logout" -> R.string.omarchy_stop_desktop_confirm to null
+                else -> return
+            }
+            if (desktopPrompt?.isShowing == true) return
+            desktopPrompt = android.app.AlertDialog.Builder(activity)
+                .setTitle(R.string.omarchy_menu_request)
+                .setMessage(description)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(if (action == "logout") R.string.omarchy_stop_desktop_menu else android.R.string.ok) { _, _ ->
+                    if (!attached || owner != com.fct.tc4.SystemUpdateRequest.menuSession) return@setPositiveButton
+                    when (action) {
+                        "logout" -> OmarchyDesktopShutdown.requestStop()
+                        "background" -> activity.moveTaskToBack(true)
+                        else -> try {
+                            activity.startActivity(Intent(requireNotNull(screen)))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(activity, R.string.omarchy_menu_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (_: SecurityException) {
+                            android.widget.Toast.makeText(activity, R.string.omarchy_menu_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.show()
+        }
+
+        private var desktopPrompt: android.app.AlertDialog? = null
+
         private fun pollQueue() {
             try {
                 val qdir = File(activity.filesDir, "tmp/omarchy-browser-queue")
                 val files = qdir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
                 for (f in files.sortedBy { it.name }) {
                     try {
+                        val created = f.lastModified()
                         val txt = f.readText(Charsets.UTF_8)
                         f.delete()
                         val obj = JSONObject(txt)
                         when (obj.optString("action")) {
+                            "desktop_menu" -> confirmDesktopRequest(obj, created)
                             "open_url" -> {
                                 val url = obj.optString("url")
                                 if (url.startsWith("http://") || url.startsWith("https://")) {

@@ -5,9 +5,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import socket
+import struct
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
+import zipfile
 
 
 path = Path(__file__).resolve().parents[1] / "core/bin/omarchy-tools.py"
@@ -20,10 +25,11 @@ class ToolsTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        self.home = Path(tmp.name).resolve()
         self.launch = Mock()
         self.run = Mock()
         for context in (patch.object(tools, "HOME", self.home),
+                        patch.dict(os.environ, XDG_RUNTIME_DIR=str(self.home), WAYLAND_DISPLAY="wayland-1"),
                         patch.object(tools.subprocess, "Popen", self.launch),
                         patch.object(tools.subprocess, "run", self.run)):
             context.start()
@@ -50,6 +56,207 @@ class ToolsTest(unittest.TestCase):
             with patch.object(tools, "recording", return_value=True):
                 self.assertEqual([k for k in tools.routes() if k.startswith(tools.RECORD)], [tools.RECORD + "stop"])
         self.assertFalse(tools.execute("trigger.unknown", self.menu))
+
+    def test_android_staging_and_feedback_are_conditional(self):
+        with patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app"), \
+             patch.object(tools, "HOME", Path("/root")), patch.object(tools, "recording", return_value=False), \
+             patch.object(tools.shutil, "which", side_effect=lambda name: name if name == "thunar" else None), \
+             patch.object(tools, "qr_available", return_value=True) as qr, \
+             patch.object(tools, "wayland_socket", return_value=Mock()), \
+             patch.object(tools, "idle_supported", return_value=True) as idle, \
+             patch.object(tools, "request", return_value=None) as req:
+            entries = tools.routes()
+            self.assertEqual(sum(key.startswith("trigger.share.") for key in entries), 4)
+            self.assertIn("手动粘贴", entries["trigger.share.clipboard"])
+            self.assertIn("中转", entries["trigger.share.file"])
+            self.assertIn("trigger.toggle.screensaver-on", entries)
+            self.assertIn("trigger.toggle.crash-capture-on", entries)
+            self.assertFalse(any(k.startswith("trigger.hardware.") for k in entries))
+            self.assertNotIn("trigger.toggle.screensaver-off", entries)
+            idle.return_value = qr.return_value = False
+            entries = tools.routes(True)
+            self.assertNotIn("trigger.toggle.screensaver-on", entries)
+            self.assertNotIn("trigger.share.clipboard", entries)
+            req.return_value = b"1 2 3"
+            entries = tools.routes(True)
+            self.assertIn("trigger.toggle.screensaver-off", entries)
+            self.assertIn("trigger.toggle.crash-capture-off", entries)
+            self.assertNotIn("trigger.toggle.crash-capture-on", entries)
+        self.run.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_cancel_manual_sharing_and_counters_never_reads_clipboard_or_stages(self):
+        with patch.object(tools, "select_file", return_value=self.home / "sample"), \
+             patch.object(tools, "prompt_text", return_value=""), \
+             patch.object(tools, "qr_matrix") as matrix, patch.object(tools, "stage_item") as stage:
+            for choice in ("file", "folder", "clipboard", "receive"):
+                tools.transfer(self.ui, choice)
+            tools.monitor_toggle(self.ui, "crash-capture", "on")
+            matrix.assert_not_called()
+            stage.assert_not_called()
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.run.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_stage_private_visible_files_only_and_preserve_originals(self):
+        folder = self.home / "临时"
+        folder.mkdir()
+        source = folder / "测试.md"
+        source.write_text("内容")
+        hidden = folder / ".hidden"
+        hidden.write_text("skip me")
+        linked = folder / "link"
+        linked.symlink_to(hidden)
+        (folder / "cycle").symlink_to(folder)
+        first = tools.stage_item(source, False)
+        second = tools.stage_item(source, False)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.parent, self.home / "Public/Omarchy")
+        for item in (first, second, source):
+            self.assertEqual(item.read_text(), "内容")
+        self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+        with zipfile.ZipFile(tools.stage_item(folder, True)) as archive:
+            self.assertEqual(archive.namelist(), ["测试.md"])
+            self.assertEqual(archive.read("测试.md").decode(), "内容")
+        for forbidden in (hidden, linked, self.home, first, first.parent, first.parent.parent):
+            with self.assertRaises(ValueError):
+                tools.stage_item(forbidden, forbidden.is_dir())
+        empty = self.home / "empty"
+        empty.mkdir()
+        with self.assertRaises(ValueError):
+            tools.stage_item(empty, True)
+        self.assertFalse((first.parent / "empty.zip").exists())
+
+    def test_staging_rejects_linked_destinations_and_source_aliases(self):
+        item = self.home / "visible.txt"
+        item.write_text("source")
+        other = self.home / "other"
+        other.mkdir()
+        target = self.home / "Public"
+        target.symlink_to(other)
+        with self.assertRaises(ValueError):
+            tools.stage_item(item, False)
+        self.assertEqual(list(other.iterdir()), [])
+        target.unlink()
+        os.link(item, other / "alias")
+        with self.assertRaises(ValueError):
+            tools.stage_item(item, False)
+        self.assertEqual(list((target / "Omarchy").iterdir()), [])
+
+    def test_qr_renderer_uses_supplied_utf8_adds_quiet_zone_and_frees_image(self):
+        samples = (tools.ct.c_ubyte * 4)(1, 0, 0, 129)
+        lib = Mock()
+        def encode(*args):
+            code = lib.QRcode_encodeData.restype._type_
+            return tools.ct.pointer(code(1, 2, samples))
+        lib.QRcode_encodeData.side_effect = encode
+        data = "演示".encode()
+        with patch.object(tools.ct, "CDLL", return_value=lib):
+            width, pixels = tools.qr_matrix(data)
+        lib.QRcode_encodeData.assert_called_once_with(len(data), data, 0, 1)
+        lib.QRcode_free.assert_called_once()
+        self.assertEqual(width, 10)
+        self.assertEqual(pixels[:width*4*3], b"\xff" * (width*4*3))
+        self.assertEqual(pixels[(width*4+4)*3:(width*4+6)*3], b"\0\0\0\xff\xff\xff")
+        self.assertEqual(pixels[(width*5+5)*3:(width*5+6)*3], b"\0\0\0")
+        self.run.assert_not_called()
+
+    def test_counter_forgets_session_and_never_sends_messages(self):
+        with patch.object(tools, "request") as req:
+            tools.note_error(ValueError("a secret"))
+            req.assert_called_once_with("crash-capture", b"V")
+        with tempfile.TemporaryDirectory(dir="/tmp") as runtime, \
+             patch.dict(os.environ, XDG_RUNTIME_DIR=runtime), \
+             socket.socket(socket.AF_UNIX) as display:
+            display.bind(str(Path(runtime) / "wayland-1"))
+            display.listen(1)
+            display.settimeout(2)
+            for restart in (False, True):
+                monitor = threading.Thread(target=tools.monitor, args=("crash-capture",), daemon=True)
+                monitor.start()
+                peer, _ = display.accept()
+                with peer:
+                    for _ in range(100):
+                        if tools.request("crash-capture", b"?") is not None:
+                            break
+                        time.sleep(.01)
+                    self.assertEqual(tools.request("crash-capture", b"?"), b"0 0 0")
+                    tools.note_error(tools.subprocess.SubprocessError("omit"))
+                    tools.note_error(OSError("omit"))
+                    tools.note_error(ValueError("omit"))
+                    self.assertEqual(tools.request("crash-capture", b"?"), b"1 1 1")
+                    if restart:
+                        self.assertEqual(tools.request("crash-capture", b"-"), b"1 1 1")
+                monitor.join(2)
+                self.assertFalse(monitor.is_alive())
+                self.assertIsNone(tools.request("crash-capture", b"?"))
+            self.assertTrue(all(not p.stat().st_size for p in Path(runtime).iterdir() if p.is_file()))
+        self.assertFalse((self.home / tools.STATE).exists())
+
+    def test_wayland_idle_subscribes_only_to_seat_idle_and_uses_five_minutes(self):
+        def advertised(ident, name):
+            payload = struct.pack("=II", ident, len(name) + 1) + name.ljust((len(name) + 4) & ~3, b"\0")
+            return tools.wire(2, 0, payload + struct.pack("=I", 1))
+
+        a, b = socket.socketpair()
+        with a, b:
+            a.settimeout(1)
+            b.settimeout(1)
+            sync = tools.wire(3, 0, bytes(4))
+            b.sendall(advertised(21, b"wl_seat") + advertised(22, b"ext_idle_notifier_v1")
+                      + sync + tools.wire(7, 0, bytes(4)))
+            tools.subscribe_idle(a)
+            cmds = []
+            for _ in range(6):
+                obj, opcode, size = struct.unpack("=IHH", b.recv(8, socket.MSG_WAITALL))
+                cmds.append((obj, opcode, b.recv(size - 8, socket.MSG_WAITALL)))
+            self.assertEqual([i[:2] for i in cmds], [(1, 1), (1, 0), (2, 0), (2, 0), (5, 1), (1, 0)])
+            self.assertEqual(cmds[4][2], struct.pack("=III", 6, 300000, 4))
+            b.sendall(sync)
+            with self.assertRaises(OSError):
+                tools.subscribe_idle(a)
+
+    def test_automatic_saver_persists_only_after_start_and_resumes(self):
+        with patch.object(tools, "start_monitor", return_value=False) as start, \
+             patch.object(tools, "request") as req:
+            with self.assertRaises(RuntimeError):
+                tools.monitor_toggle(self.ui, "screensaver", "on")
+            self.assertFalse(tools.auto_saver_enabled())
+            start.return_value = True
+            tools.monitor_toggle(self.ui, "screensaver", "on")
+            self.assertTrue(tools.auto_saver_enabled())
+            start.reset_mock()
+            tools.resume(self.ui.env)
+            start.assert_called_once_with("screensaver", self.ui.env)
+            tools.monitor_toggle(self.ui, "screensaver", "off")
+            self.assertFalse(tools.auto_saver_enabled())
+            req.assert_called_once_with("screensaver", b"-")
+
+    def test_idle_event_starts_only_own_saver_and_resume_stops_it(self):
+        started, stopped = threading.Event(), threading.Event()
+        child = Mock()
+        child.poll.side_effect = lambda: 0 if stopped.is_set() else None
+        child.terminate.side_effect = stopped.set
+        self.launch.side_effect = lambda *args: started.set() or child
+        with tempfile.TemporaryDirectory(dir="/tmp") as runtime, \
+             patch.dict(os.environ, XDG_RUNTIME_DIR=runtime), \
+             patch.object(tools, "subscribe_idle"), socket.socket(socket.AF_UNIX) as display:
+            display.bind(str(Path(runtime) / "wayland-1"))
+            display.listen(1)
+            display.settimeout(2)
+            monitor = threading.Thread(target=tools.monitor, args=("screensaver",), daemon=True)
+            monitor.start()
+            peer, _ = display.accept()
+            with peer:
+                peer.sendall(tools.wire(6, 0, b""))
+                self.assertTrue(started.wait(2))
+                self.assertEqual(self.launch.call_args.args[0][-1], "saver")
+                peer.sendall(tools.wire(6, 1, b""))
+                self.assertTrue(stopped.wait(2))
+                self.assertEqual(tools.request("screensaver", b"-"), b"0 0 0")
+            monitor.join(2)
+            self.assertFalse(monitor.is_alive())
+            child.terminate.assert_called_once()
 
     def test_android_never_probes_camera_and_a_blocked_lock_does_not_hide_the_menu(self):
         with patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app"), \

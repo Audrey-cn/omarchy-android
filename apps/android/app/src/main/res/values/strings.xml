@@ -530,4 +530,11 @@
     <string name="omarchy_stop_desktop">Stop Desktop</string>
     <string name="omarchy_stop_desktop_menu">Stop Desktop</string>
     <string name="omarchy_stop_desktop_confirm">Close all Linux windows and stop background services?</string>
+    <string name="omarchy_menu_request">Omarchy desktop request</string>
+    <string name="omarchy_menu_wifi">Open Android Wi-Fi settings? Select the current network there to share its QR code, if available.</string>
+    <string name="omarchy_menu_bluetooth">Open Android Bluetooth settings?</string>
+    <string name="omarchy_menu_time">Open Android date and time settings?</string>
+    <string name="omarchy_menu_security">Open Android security settings? Biometrics are managed by Android.</string>
+    <string name="omarchy_menu_background">Send the desktop to the background? Android may pause background apps.</string>
+    <string name="omarchy_menu_unavailable">This device could not open that screen.</string>
 </resources>

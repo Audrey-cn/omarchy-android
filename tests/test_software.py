@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import tarfile
+import zipfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -20,6 +22,9 @@ class SoftwareTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         self.apps = self.root / "applications"
         self.apps.mkdir()
+        self.commands = self.root / "bin"
+        self.commands.mkdir()
+        self.cli_home = self.root / "cli"
         self.status = self.root / "status"
         self.base = self.root / "packages.tsv"
         self.base.write_text("apt\t1\nbash\t1\ndpkg\t1\npython3\t1\ngh\t1\n")
@@ -35,8 +40,10 @@ class SoftwareTests(unittest.TestCase):
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        self.stack.enter_context(patch("shutil.which", return_value=None))
         self.stack.enter_context(patch.dict(
             self.m, STATUS=self.status, BASE=self.base, APPS=self.apps, LISTS=self.lists,
+            CLI_BIN=self.commands, CLI_HOME=self.cli_home, APT_RECOVERY=self.root / "removed",
             command=self.command, noble=lambda: True, has=lambda *names: names not in (
                 ("claude",), ("codex",), ("ollama",), ("opencode",), ("hx",)),
             adapter=lambda name: True, input=self.prompt,
@@ -69,8 +76,8 @@ class SoftwareTests(unittest.TestCase):
         self.command.assert_not_called()
 
     def test_platform_and_exact_route_guards(self):
-        for key in ("install.ai.desktop.opencode", "install.ai.desktop.openclaw", "install.ai.cli.claude",
-                    "install.ai.cli.codex", "install.aur", "install.development.docker-dbs",
+        for key in ("install.ai.desktop.opencode", "install.ai.desktop.openclaw", "install.ai.cli.cursor",
+                    "install.ai.cli.grok", "install.aur", "install.development.docker-dbs",
                     "install.gaming.retro-launcher", "remove.factory-reset", "remove.ai.desktop.other",
                     "install.unknown", "remove.cli.github", "install.package; uname"):
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -285,3 +292,170 @@ class SoftwareTests(unittest.TestCase):
         result = subprocess.run(command, input="y\n", capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(path.read_text(), "user entry")
+
+    # Only the ELF header is needed by the validator. Nothing in a fixture is run.
+    ARM64 = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + b"fixture"
+
+    def cli_fixture(self, slug, contents=None):
+        title, tool, version, _, url, _ = self.m["CLI"][slug]
+        buf = io.BytesIO()
+        binary = self.ARM64 if contents is None else contents
+        if tool == "claude":
+            buf.write(binary)
+        elif url.endswith(".zip"):
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("folder/" + tool, binary)
+                z.writestr("../unwanted", b"ignored")
+        else:
+            entries = {"package/vendor/" + tool: binary, "../unwanted": b"ignored", "install.sh": b"ignored"}
+            if tool == "zig":
+                entries["zig-aarch64/lib/std/std.zig"] = b"fixture"
+            if tool == "codex":
+                entries["package/vendor/codex-resources/bwrap"] = b"companion"
+            with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+                for path, data in entries.items():
+                    member = tarfile.TarInfo(path)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+        archive = buf.getvalue()
+        self.m["CLI"][slug] = (title, tool, version, len(archive), url, hashlib.sha256(archive).hexdigest())
+
+        def fake_download(*args):
+            self.assertEqual(args[0], "curl")
+            self.assertEqual(args[-1], url)
+            self.assertIn("--max-filesize", args)
+            args[args.index("-o") + 1].write_bytes(archive)
+
+        self.command.side_effect = fake_download
+        return self.commands / tool
+
+    def test_pinned_cli_metadata_and_reversible_round_trip(self):
+        self.assertGreaterEqual(len(self.m["CLI"]), 12)
+        for slug, (_, tool, version, size, url, checksum) in self.m["CLI"].items():
+            with self.subTest(slug=slug):
+                self.assertRegex(checksum, r"^[a-f0-9]{64}$")
+                self.assertTrue(url.startswith("https://"))
+                self.assertIn(version, url)
+                self.assertGreater(size, 1_000_000)
+                link = self.cli_fixture(slug)
+                self.command.reset_mock()
+                self.m["run"]("install." + slug)
+                self.assertEqual(link.read_bytes(), self.ARM64)
+                self.assertTrue(link.is_symlink())
+                self.assertFalse((self.cli_home / tool / "install.sh").exists())
+                self.assertFalse((self.cli_home / "unwanted").exists())
+                self.assertIn("remove." + slug, self.m["available"]())
+                self.m["run"]("remove." + slug)
+                self.assertFalse(link.is_symlink())
+                self.assertNotIn("remove." + slug, self.m["available"]())
+                self.assertIn("restore offline", self.m["available"](True)["install." + slug])
+                self.m["run"]("install." + slug)
+                self.assertEqual(link.read_bytes(), self.ARM64)
+                self.command.assert_called_once()
+
+    def test_cli_decline_incorrect_architecture_and_sha_mismatch(self):
+        slug = "ai.cli.claude"
+        link = self.cli_fixture(slug, b"not a native executable")
+        self.prompt.return_value = ""
+        with self.assertRaises(self.m["Cancelled"]):
+            self.m["run"]("install." + slug)
+        self.command.assert_not_called()
+        self.prompt.return_value = "y"
+        with self.assertRaisesRegex(ValueError, "ARM64"):
+            self.m["run"]("install." + slug)
+        self.assertFalse(link.is_symlink())
+        self.cli_fixture(slug)
+        self.m["CLI"][slug] = (*self.m["CLI"][slug][:-1], "0" * 64)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.m["run"]("install." + slug)
+        self.assertEqual(list(self.cli_home.iterdir()), [])
+
+    def test_unowned_command_and_changed_command_are_never_removed(self):
+        slug = "ai.cli.codex"
+        link = self.cli_fixture(slug)
+        link.write_text("user command")
+        with self.assertRaises(ValueError):
+            self.m["run"]("install." + slug)
+        with self.assertRaises(ValueError):
+            self.m["run"]("remove." + slug)
+        self.assertEqual(link.read_text(), "user command")
+        self.command.assert_not_called()
+        link.unlink()
+        self.m["run"]("install." + slug)
+        link.write_bytes(b"x" * len(self.ARM64))
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            self.m["run"]("remove." + slug)
+        self.assertEqual(link.read_bytes(), b"x" * len(self.ARM64))
+
+    def test_link_retargeted_during_confirmation_is_not_touched(self):
+        slug = "cli.basecamp"
+        link = self.cli_fixture(slug)
+        self.m["run"]("install." + slug)
+        def change(_prompt):
+            link.unlink()
+            link.symlink_to(self.status)
+            return "y"
+        self.prompt.side_effect = change
+        with self.assertRaises(ValueError):
+            self.m["run"]("remove." + slug)
+        self.assertEqual(link.resolve(), self.status)
+        self.assertTrue((self.cli_home / "basecamp").is_dir())
+
+    def test_tui_shortcuts_require_matching_bytes_and_confirmation(self):
+        with patch.dict(self.m, choose=lambda prompt, choices: "btop"):
+            self.m["run"]("install.tui")
+            path, data = self.m["tui_entry"]("btop")
+            self.assertEqual(path.read_bytes(), data)
+            self.assertIn(b"Terminal=true", data)
+            self.prompt.return_value = "n"
+            with self.assertRaises(self.m["Cancelled"]):
+                self.m["run"]("remove.tui")
+            self.assertTrue(path.is_file())
+            path.write_text("personal")
+            with self.assertRaises(ValueError):
+                self.m["run"]("remove.tui")
+            self.assertEqual(path.read_text(), "personal")
+            self.assertNotIn("btop", self.m["tui_choices"](False))
+        self.command.assert_not_called()
+
+    def test_icon_theme_mangohud_lutris_are_real_apt_packages(self):
+        for route, pkg in (("style.icons", "breeze-icon-theme"), ("gaming.lutris", "lutris"),
+                           ("gaming.tools", "mangohud")):
+            self.command.return_value = f"Inst {pkg} (1 ubuntu)\n"
+            self.m["run"]("install." + route)
+            self.assertEqual(self.command.call_args.args[-1], pkg)
+            self.install(pkg)
+            self.command.return_value = f"Remv {pkg} [1]\n"
+            self.m["run"]("remove." + ("icons" if route == "style.icons" else route))
+            self.command.assert_called_with("dpkg", "--remove", pkg)
+
+    def test_prior_apt_version_requires_new_selection_and_exact_resolution(self):
+        self.install("golang-go", version="2:1.22~ubuntu.1")
+        self.command.return_value = "Remv golang-go [2:1.22~ubuntu.1]\n"
+        self.m["run"]("remove.development.go")
+        self.assertEqual(self.m["removal_records"](), {"golang-go": "2:1.22~ubuntu.1"})
+        self.status.write_text(self.status.read_text().split("Package: golang-go")[0])
+        def prior(_prompt, rows):
+            self.assertIn("golang-go", rows)
+            return next(s for s in rows if "2:1.22~ubuntu.1" in s)
+        self.command.side_effect = ["golang-go\nvim\n", "Inst golang-go (2:1.22~ubuntu.1 ubuntu)\n", ""]
+        with patch.dict(self.m, choose=prior):
+            self.m["run"]("install.package")
+        self.assertEqual(self.command.call_args.args[-1], "golang-go=2:1.22~ubuntu.1")
+
+    def test_no_record_created_for_failed_removal(self):
+        self.install("lutris")
+        self.command.side_effect = ["Remv lutris [1]\n", subprocess.CalledProcessError(1, ["dpkg"])]
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.m["run"]("remove.gaming.lutris")
+        self.assertEqual(self.m["removal_records"](), {})
+
+    def test_first_run_explains_refresh_and_brave_requirement(self):
+        (self.lists / "noble_Packages.lz4").unlink()
+        self.assertIn("刷新 APT", self.m["available"]()["install.package"])
+        self.assertIn("refresh APT", self.m["available"](True)["install.style.icons"])
+        self.assertIn("沙盒", self.m["catalog"]()["install.browser.brave"]["reason"])
+        self.install("brave-browser")
+        self.m["catalog"].cache_clear()
+        self.assertEqual(self.m["catalog"]()["install.browser.brave"]["kind"], "versions")
+        self.assertIn("remove.browser.brave", self.m["available"]())

@@ -222,6 +222,8 @@
     "core/bin/omarchy-menu-actions.py",
     "core/bin/omarchy-menu-ui",
     "core/bin/omarchy-net-status",
+    "core/bin/omarchy-noble.py",
+    "core/bin/omarchy-plain",
     "core/bin/omarchy-node-runtime",
     "core/bin/omarchy-panel",
     "core/bin/omarchy-software.py",

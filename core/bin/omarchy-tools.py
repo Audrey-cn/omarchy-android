@@ -10,6 +10,11 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import select
+import socket
+import struct
+import runpy
+import zipfile
 import signal
 import subprocess
 import sys
@@ -21,6 +26,7 @@ STATE = ".local/state/omarchy/desktop-tools"
 RECORD = "trigger.capture.screenrecord."
 ACTIONS = {
     "trigger." + leaf for leaf in (
+        "toggle.screensaver-on", "toggle.screensaver-off", "toggle.crash-capture-on", "toggle.crash-capture-off",
         "reminder.set", "reminder.show", "reminder.clear", "emoji", "clipboard-history",
         "capture.screenshot", "capture.color", "capture.text", "capture.qr",
         "capture.screenrecord.no-audio", "capture.screenrecord.desktop-audio",
@@ -70,8 +76,32 @@ def routes(english=False):
         if not camera_available():
             del result[RECORD + "webcam"]
     if not shutil.which("localsend"):
-        for kind in ("clipboard", "file", "folder", "receive"):
-            del result["trigger.share." + kind]
+        staging = os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app" and HOME == Path("/root")
+        for kind, zh, en in (("file", "文件中转 · 复制文件", "Stage a file for Android"),
+                             ("folder", "文件中转 · 文件夹 ZIP", "Stage a folder ZIP for Android"),
+                             ("receive", "文件中转 · 打开收件目录", "Open Android transfer folder")):
+            if staging and (kind != "receive" or shutil.which("thunar")):
+                result["trigger.share." + kind] = en if english else zh
+            else:
+                del result["trigger.share." + kind]
+        if staging and qr_available():
+            result["trigger.share.clipboard"] = "Text QR · Paste manually" if english else "文字二维码 · 手动粘贴"
+        else:
+            del result["trigger.share.clipboard"]
+    for kind, zh, en in (("screensaver", "闲置屏保 · 5 分钟", "Idle screensaver · 5 min"),
+                          ("crash-capture", "菜单故障计数 · 本会话", "Menu error counts · session")):
+        key = "trigger.toggle." + kind
+        result.pop(key + "-on")
+        result.pop(key + "-off")
+        if wayland_socket() is None:
+            continue
+        enabled = request(kind, b"?") is not None
+        if enabled or kind != "screensaver" or idle_supported():
+            suffix = "-off" if enabled else "-on"
+            if english:
+                result[key + suffix] = ("Disable " if enabled else "Enable ") + en
+            else:
+                result[key + suffix] = ("关闭" if enabled else "开启") + zh
     return result
 
 
@@ -248,6 +278,8 @@ def schedule(path, env):
 
 
 def resume(env):
+    if auto_saver_enabled():
+        start_monitor("screensaver", env)
     for path, _ in reminders():
         schedule(path, env)
 
@@ -524,8 +556,7 @@ class Tools:
         tr = self.tr
         app = shutil.which("localsend")
         if not app:
-            return self.info(tr("需要 Ubuntu 版 LocalSend 和局域网，未发送内容",
-                                "LocalSend for Ubuntu and a local network are required"))
+            return transfer(self, choice)
         args = [app]
         if choice in ("file", "folder"):
             item = select_file(tr("选择共享内容", "Choose an item"), choice == "folder")
@@ -715,7 +746,9 @@ def execute(key, menu):
     tools = Tools(menu)
     group, _, name = key.removeprefix("trigger.").partition(".")
     try:
-        if key.startswith(RECORD):
+        if group == "toggle":
+            monitor_toggle(tools, *name.rsplit("-", 1))
+        elif key.startswith(RECORD):
             tools.record(key.removeprefix(RECORD))
         elif group == "tests":
             tools.speed_test(name)
@@ -723,13 +756,361 @@ def execute(key, menu):
             getattr(tools, group)(name)
         else:
             getattr(tools, group.replace("-", "_"))()
-    except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+    except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        note_error(exc)
         tools.info(tools.tr("操作未完成，请检查依赖、权限和可用空间", "Check required tools, permissions and available space"))
     return True
 
 
+def wayland_socket():
+    directory = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+    display = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+    if not re.fullmatch(r"wayland-\d+", display):
+        return None
+    path = Path(directory) / display
+    try:
+        return path if path.is_socket() else None
+    except OSError:
+        return None
+
+
+def endpoint(kind):
+    path = wayland_socket()
+    if path is None:
+        raise OSError("No Wayland session")
+    suffix = "idle" if kind == "screensaver" else "counts"
+    return path.parent / f"om-{suffix}-{path.stat().st_ino:x}"
+
+
+def request(kind, op):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.4)
+            sock.connect(str(endpoint(kind)))
+            sock.sendall(op)
+            result = sock.recv(64)
+            return result if re.fullmatch(rb"\d+ \d+ \d+", result) else None
+    except OSError:
+        return None
+
+
+def note_error(exc):
+    """No exception messages, parameters, window titles, filenames, or log contents."""
+    code = b"C" if isinstance(exc, subprocess.SubprocessError) else b"F" if isinstance(exc, OSError) else b"V"
+    request("crash-capture", code)
+
+
+def wire(obj, opcode, data):
+    return struct.pack("=II", obj, (len(data) + 8) << 16 | opcode) + data
+
+
+def event(sock):
+    def read(n):
+        data = bytearray()
+        while len(data) < n:
+            chunk = sock.recv(n - len(data))
+            if not chunk:
+                raise EOFError
+            data.extend(chunk)
+        return bytes(data)
+    obj, header = struct.unpack("=II", read(8))
+    size, op = (header >> 16) - 8, header & 65535
+    if size < 0 or size % 4 or (obj == 1 and op == 0):
+        raise OSError("Invalid Wayland event")
+    return obj, op, read(size)
+
+
+def subscribe_idle(sock):
+    # wl_display.get_registry + sync. Bind only a seat and the v1 idle
+    # notifier. No input events, keyboard objects or screen data are requested.
+    sock.sendall(wire(1, 1, struct.pack("=I", 2)) + wire(1, 0, struct.pack("=I", 3)))
+    available = {}
+    while True:
+        obj, op, data = event(sock)
+        if obj == 3:
+            break
+        if obj == 2 and op == 0 and len(data) >= 12:
+            ident, size = struct.unpack_from("=II", data)
+            available.setdefault(data[8:8+size].rstrip(b"\0"), ident)
+    for obj, iface in ((4, b"wl_seat"), (5, b"ext_idle_notifier_v1")):
+        if iface not in available:
+            raise OSError("Missing Wayland idle notifier")
+        size = len(iface) + 1
+        name = iface.ljust((size + 3) & ~3, b"\0")
+        sock.sendall(wire(2, 0, struct.pack("=II", available[iface], size) + name + struct.pack("=II", 1, obj)))
+    # get_idle_notification honors the compositor's idle inhibitors.
+    sock.sendall(wire(5, 1, struct.pack("=III", 6, 300000, 4)) + wire(1, 0, struct.pack("=I", 7)))
+    while event(sock)[0] != 7:
+        pass
+
+
+def idle_supported():
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.4)
+            sock.connect(str(wayland_socket()))
+            subscribe_idle(sock)
+        return True
+    except (OSError, EOFError, struct.error):
+        return False
+
+
+def monitor(kind):
+    path = endpoint(kind)
+    counters = {b"C": 0, b"F": 0, b"V": 0}
+    saver = None
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as desktop, \
+         socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server, \
+         path.with_suffix(".lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        desktop.settimeout(1)
+        desktop.connect(str(wayland_socket()))
+        if kind == "screensaver":
+            subscribe_idle(desktop)
+        if path.is_socket():
+            path.unlink()
+        server.bind(str(path))
+        try:
+            server.listen(8)
+            while True:
+                ready, _, _ = select.select([desktop, server], [], [])
+                if desktop in ready:
+                    obj, op, _ = event(desktop)
+                    if obj == 6 and op == 0 and (saver is None or saver.poll() is not None):
+                        if not recording() and not (HOME / ".local/state/omarchy/indicators/awake").exists():
+                            saver = subprocess.Popen([sys.executable, "-B", __file__, "saver"])
+                    elif obj == 6 and op == 1 and saver and saver.poll() is None:
+                        saver.terminate()
+                        saver.wait(timeout=2)
+                if server in ready:
+                    conn, _ = server.accept()
+                    with conn:
+                        try:
+                            conn.settimeout(0.3)
+                            op = conn.recv(1)
+                            if op in counters:
+                                counters[op] += 1
+                            conn.sendall(("%d %d %d" % tuple(counters.values())).encode())
+                            if op == b"-":
+                                return
+                        except OSError:
+                            pass
+        except (EOFError, OSError):
+            pass
+        finally:
+            if saver and saver.poll() is None:
+                saver.terminate()
+            path.unlink(missing_ok=True)
+
+
+def auto_saver_enabled():
+    path = HOME / STATE / "automatic-saver"
+    try:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size == 8 and path.read_bytes() == b"idle-v1\n"
+    except OSError:
+        return False
+
+
+def start_monitor(kind, env):
+    if request(kind, b"?") is not None:
+        return True
+    child = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "monitor", kind],
+                             env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(25):
+        if request(kind, b"?") is not None:
+            return True
+        if child.poll() is not None:
+            break
+        time.sleep(0.06)
+    return False
+
+
+def monitor_toggle(tools, kind, value):
+    tr = tools.tr
+    enable = value == "on"
+    if kind == "screensaver":
+        flag = private_dir(STATE) / "automatic-saver"
+        if enable:
+            if not start_monitor(kind, tools.env):
+                raise RuntimeError("No idle monitor")
+            if not auto_saver_enabled():
+                try:
+                    save_new(flag, b"idle-v1\n")
+                except OSError:
+                    request(kind, b"-")
+                    raise
+        else:
+            if auto_saver_enabled():
+                flag.unlink()
+            request(kind, b"-")
+    elif enable:
+        if not tools.confirm(tr("仅统计菜单错误次数，不收集日志和内容", "Count menu errors only. No logs or content."),
+                             tr("本会话启用", "Enable for this session")):
+            return
+        if not start_monitor(kind, tools.env):
+            raise RuntimeError("No session")
+    else:
+        result = request(kind, b"-")
+        if result:
+            counts = tuple(map(int, result.split()))
+            tools.info(tr("已关闭 · 命令 %d / 文件 %d / 其他 %d",
+                          "Stopped · Commands %d / Files %d / Other %d") % counts)
+
+
+def qr_available():
+    try:
+        lib = ct.CDLL("libqrencode.so.4")
+        return bool(lib.QRcode_encodeData and lib.QRcode_free)
+    except (OSError, AttributeError):
+        return False
+
+
+def qr_matrix(data):
+    class Code(ct.Structure):
+        _fields_ = [("version", ct.c_int), ("width", ct.c_int), ("data", ct.POINTER(ct.c_ubyte))]
+    lib = ct.CDLL("libqrencode.so.4")
+    lib.QRcode_encodeData.argtypes = [ct.c_int, ct.c_char_p, ct.c_int, ct.c_int]
+    lib.QRcode_encodeData.restype = ct.POINTER(Code)
+    lib.QRcode_free.argtypes = [ct.POINTER(Code)]
+    lib.QRcode_free.restype = None
+    handle = lib.QRcode_encodeData(len(data), data, 0, 1)
+    if not handle:
+        raise ValueError("QR encoding failed")
+    try:
+        width = handle.contents.width
+        pixels = bytearray(b"\xff" * ((width + 8) ** 2 * 3))
+        for i, val in enumerate(handle.contents.data[:width * width]):
+            if val & 1:
+                y, x = divmod(i, width)
+                offset = ((y + 4) * (width + 8) + x + 4) * 3
+                pixels[offset:offset + 3] = b"\0\0\0"
+        return width + 8, pixels
+    finally:
+        lib.QRcode_free(handle)
+
+
+def show_qr(tools):
+    tr = tools.tr
+    text = prompt_text(tr("手动粘贴 · 请勿输入隐私信息", "Paste manually · Avoid private data"),
+                       tr("显示二维码", "Show QR"))
+    if not text:
+        return
+    width, pixels = qr_matrix(text.encode())
+    Gtk = gtk()
+    from gi.repository import GLib, GdkPixbuf
+    pixbuf = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(pixels)), GdkPixbuf.Colorspace.RGB,
+                                            False, 8, width, width, 3 * width)
+    n = width * max(1, 290 // width)
+    dialog = Gtk.Dialog(title=tr("仅屏幕展示", "On-screen only"), modal=True)
+    try:
+        dialog.add_button(tr("关闭", "Close"), Gtk.ResponseType.CLOSE)
+        image = Gtk.Image.new_from_pixbuf(pixbuf.scale_simple(n, n, GdkPixbuf.InterpType.NEAREST))
+        dialog.get_content_area().add(image)
+        dialog.show_all()
+        dialog.run()
+    finally:
+        dialog.destroy()
+
+
+def stage_item(item, folder):
+    # A folder is one new ZIP, never a recursive copy into Android storage.
+    # Do not follow links or inspect hidden entries, devices, or special files.
+    base = HOME / "Public/Omarchy"
+    if not item.is_relative_to(HOME) or any(part.startswith(".") for part in item.relative_to(HOME).parts):
+        raise ValueError("Choose a visible home item")
+    if item.is_relative_to(base) or base.is_relative_to(item) or item.is_symlink() or item.resolve() != item:
+        raise ValueError("Unsafe transfer path")
+    if folder != item.is_dir():
+        raise ValueError("Unexpected item")
+    private_dir("Public/Omarchy")
+    name = item.name + (".zip" if folder else "")
+    target = base / name
+    if os.path.lexists(target):
+        target = base / (secrets.token_hex(4) + "-" + name)
+    size = count = 0
+
+    def failed(exc):
+        raise exc
+
+    def copy(source, stream):
+        nonlocal size, count
+        if source.is_symlink() or not source.is_file() or source.stat().st_nlink != 1:
+            raise ValueError("Not a private regular file")
+        count += 1
+        if count > 2048:
+            raise ValueError("Too many files")
+        with source.open("rb") as inp:
+            while True:
+                block = inp.read(65536)
+                if not block:
+                    break
+                size += len(block)
+                if size > 256 * 1024 * 1024:
+                    raise ValueError("Too large")
+                stream.write(block)
+
+    with target.open("xb") as output:
+        try:
+            os.fchmod(output.fileno(), 0o600)
+            if folder:
+                with zipfile.ZipFile(output, "w") as archive:
+                    for root, dirs, files in os.walk(item, onerror=failed):
+                        dirs[:] = [n for n in dirs if not n.startswith(".") and not Path(root, n).is_symlink()]
+                        for name in files:
+                            source = Path(root, name)
+                            if name.startswith(".") or source.is_symlink() or not source.is_file():
+                                continue
+                            with archive.open(str(source.relative_to(item)), "w") as member:
+                                copy(source, member)
+                if not count:
+                    raise ValueError("Empty folder")
+            else:
+                copy(item, output)
+            output.flush()
+        except BaseException:
+            if not target.is_symlink() and os.path.samestat(target.stat(), os.fstat(output.fileno())):
+                target.unlink()
+            raise
+    return target
+
+
+def transfer(tools, choice):
+    tr = tools.tr
+    if choice == "clipboard":
+        return show_qr(tools)
+    label = tr("Android 文件 → 容器 → omarchy/root/Public/Omarchy",
+               "Android Files → Containers → omarchy/root/Public/Omarchy")
+    if choice == "receive":
+        if tools.confirm(label, tr("打开 Ubuntu 中转目录", "Open staging folder in Ubuntu")):
+            subprocess.Popen(["thunar", str(private_dir("Public/Omarchy"))], env=tools.env, start_new_session=True)
+        return
+    folder = choice == "folder"
+    item = select_file(tr("选择主目录中的可见项目", "Choose a visible item in Home"), folder)
+    if item is None:
+        return
+    confirm = tr("打包可见文件，不含链接 · 仅中转", "ZIP visible files only · No links") if folder else tr(
+        "将副本放入中转目录", "Stage a local copy")
+    if tools.confirm(tr("不会自动发送 · ", "No automatic sending · ") + item.name, confirm):
+        try:
+            target = stage_item(item, folder)
+        except ValueError:
+            return tools.info(tr("仅限主目录可见文件，最多 2048 个、256 MiB", "Visible home files only · 2048 files, 256 MiB max"))
+        tools.pick(label, [target.name, tr("请在 Android 文件选择器中手动取用", "Select manually in Android Files")], 565, 220)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "remind":
+    if sys.argv[1:] == ["saver"]:
+        actions = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-menu-actions.py")))
+        theme = runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-theme-engine.py")))
+        tr = lambda zh, en: en if theme["desktop_language"]() == "en" else zh
+        actions["brand"]("system.screensaver", tr, theme)
+    elif len(sys.argv) == 3 and sys.argv[1] == "monitor" and sys.argv[2] in ("screensaver", "crash-capture"):
+        monitor(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "remind":
         run_reminder(sys.argv[2])
     elif sys.argv[1:] == ["resume"]:
         resume(dict(os.environ))

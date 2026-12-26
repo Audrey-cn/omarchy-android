@@ -170,7 +170,21 @@ def save_download_mirror(mode, custom_prefix=""):
     return config
 
 
+def host_settings_available():
+    if os.environ.get("OMARCHY_RUNTIME_KIND") != "proot-app":
+        return True
+    try:
+        return bool(runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-noble.py"))["host_session"]())
+    except (OSError, ValueError):
+        return False
+
+
 def send_host_action(action):
+    if os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app":
+        target = {"wifi_settings":"wifi", "bt_settings":"bluetooth"}.get(action)
+        if target and host_settings_available():
+            runpy.run_path(os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-noble.py"))["host_request"](target)
+        return
     try:
         os.makedirs(HOST_QUEUE_DIR, exist_ok=True)
         with open(f"{HOST_QUEUE_DIR}/act_{os.getpid()}_{action}.json", "w") as f:
@@ -685,8 +699,9 @@ class OmarchyPanel(Gtk.Window):
         status = tr("已连接", "Connected") + " (127.0.0.1:18888)" if proxy_ok else tr("未连接", "Disconnected")
         self.add_row(tr("USB 代理隧道: ", "USB proxy: ") + status, dim=not proxy_ok)
 
-        self.add_btn(tr("󰖩  切换 Wi-Fi (打开系统 Wi-Fi 设置)", "󰖩  Open Wi-Fi settings"),
-                     lambda _: (send_host_action("wifi_settings"), Gtk.main_quit()))
+        if host_settings_available():
+            self.add_btn(tr("󰖩  切换 Wi-Fi (打开系统 Wi-Fi 设置)", "󰖩  Open Wi-Fi settings"),
+                         lambda _: (send_host_action("wifi_settings"), Gtk.main_quit()))
         self.add_btn(tr("󰑓  刷新状态栏网络状态", "󰑓  Refresh network status"),
                      lambda _: (send_host_action("refresh_status"), launch_bg("/usr/local/bin/omarchy_session.py signal waybar 7"), Gtk.main_quit()))
 
@@ -698,16 +713,20 @@ class OmarchyPanel(Gtk.Window):
         m15 = sh("grep -q 'M15' /proc/bus/input/devices && echo '已连接 (evdev 已接管)' || echo '未检测到'")
         rot = sh("cat /root/.config/omarchy/touchpad-rotation 2>/dev/null || echo 0")
         state = tr("已开启 (ON)", "On") if bt_on else tr("已关闭 (OFF)", "Off")
+        if "bt_enabled" not in host:
+            state = tr("请在 Android 查看", "See Android settings")
         self.add_row(tr("系统蓝牙状态: ", "Bluetooth: ") + state)
         device = {"已连接 (evdev 已接管)": "Connected (evdev)", "未检测到": "Not detected"}.get(m15, m15)
         self.add_row(tr(f"外接键盘/触控板: {m15}", f"Keyboard/touchpad: {device}"), dim=True)
         self.add_row(tr(f"触控板旋转角度: {rot}°", f"Touchpad rotation: {rot}°"), dim=True)
-        self.add_btn(
-            tr("󰂲  关闭系统蓝牙", "󰂲  Turn Bluetooth off") if bt_on else tr("󰂯  开启系统蓝牙", "󰂯  Turn Bluetooth on"),
-            lambda _: (send_host_action("bt_disable" if bt_on else "bt_enable"), Gtk.main_quit())
-        )
-        self.add_btn(tr("󰂰  扫描 / 配对新设备 (系统蓝牙)", "󰂰  Find or pair a device"),
-                     lambda _: (send_host_action("bt_settings"), Gtk.main_quit()))
+        if os.environ.get("OMARCHY_RUNTIME_KIND") != "proot-app":
+            self.add_btn(
+                tr("󰂲  关闭系统蓝牙", "󰂲  Turn Bluetooth off") if bt_on else tr("󰂯  开启系统蓝牙", "󰂯  Turn Bluetooth on"),
+                lambda _: (send_host_action("bt_disable" if bt_on else "bt_enable"), Gtk.main_quit())
+            )
+        if host_settings_available():
+            self.add_btn(tr("󰂰  扫描 / 配对新设备 (系统蓝牙)", "󰂰  Find or pair a device"),
+                         lambda _: (send_host_action("bt_settings"), Gtk.main_quit()))
         self.add_btn(tr("  修饰键与按键冲突设置", "  Modifiers and key conflicts"),
                      lambda _: (launch_bg("GDK_BACKEND=wayland /usr/local/bin/omarchy-panel keyboard"), Gtk.main_quit()))
         self.add_btn(tr("󰑐  切换触控板方向 (0/90/180/270°)", "󰑐  Rotate touchpad (0/90/180/270°)"),

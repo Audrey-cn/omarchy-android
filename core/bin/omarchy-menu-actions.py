@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ubuntu/Sway actions. Separate runtime overrides from user-owned Sway and XDG files."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,18 +10,28 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HOME = Path.home()
 CONFIG = HOME / ".config/omarchy/desktop-region.json"
 INDICATORS = HOME / ".local/state/omarchy/indicators"
 ICONS = Path("/usr/share/icons")
 ZONE = Path("/usr/share/zoneinfo")
+QUEUE = Path("/tmp/omarchy-browser-queue")
+TMUX_STOCK = HOME / ".local/share/omarchy/config/tmux/tmux.conf"
+TMUX_HASH = "d3eeec762196b3132d4b187ed2eb95d113cea698a3833fe87a0f60df6e38e544"
 APPS = {
     "browser": {"omarchy": "omarchy-browser", "chromium": "omarchy-chromium", "firefox": "firefox",
-                "brave": "brave-browser", "chrome": "google-chrome", "edge": "microsoft-edge", "zen": "zen"},
+                "brave": "brave-browser", "chrome": "google-chrome", "edge": "microsoft-edge", "zen": "zen",
+                "brave-origin": "brave-origin", "ladybird": "ladybird"},
     "terminal": {"alacritty": "alacritty", "foot": "foot", "kitty": "kitty", "ghostty": "ghostty"},
     "editor": {"neovim": "nvim", "vim": "vim", "vscode": "code", "cursor": "cursor",
-               "zed": "zed", "sublime": "sublime_text", "helix": "hx", "emacs": "emacs"},
+               "zed": "zed", "sublime": "sublime_text", "helix": "hx", "emacs": "emacs", "plain": "plain"},
+}
+ALTERNATIVES = {
+    "zed": ("zeditor",), "sublime_text": ("subl",), "hx": ("helix",), "google-chrome": ("google-chrome-stable",),
+    "microsoft-edge": ("microsoft-edge-stable",), "zen": ("zen-browser",), "brave-browser": ("brave",),
+    "plain": ("omarchy-plain", "gnome-text-editor", "mousepad", "gedit", "nano", "micro"),
 }
 TOGGLES = {"notifications": "dnd", "nightlight": "night", "idle-lock": "awake"}
 DOCS = {"learn.omarchy": "https://learn.omacom.io/2/the-omarchy-manual",
@@ -55,12 +66,21 @@ def preferences(strict=False):
 
 
 def save(name, value):
+    save_preferences({name: value})
+
+
+def save_preferences(changes):
     values = preferences(strict=True)
     old = values.copy()
-    if value is None:
-        values.pop(name, None)
-    else:
-        values[name] = value
+    for name, value in changes.items():
+        if name == "gtk-corners" and values.get(name, "theme") not in ("theme", "sharp", "rounded"):
+            raise ValueError("Custom corner preference left unchanged")
+        if name == "gtk-animations" and not isinstance(values.get(name, True), bool):
+            raise ValueError("Custom animation preference left unchanged")
+        if value is None:
+            values.pop(name, None)
+        else:
+            values[name] = value
     if values == old:
         return
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
@@ -72,10 +92,87 @@ def save(name, value):
         staged.replace(CONFIG)
 
 
+def installed_program(exe, saved=None):
+    choices = (exe, *ALTERNATIVES.get(exe, ()))
+    if saved in choices and shutil.which(saved):
+        return saved
+    return next((c for c in choices if shutil.which(c)), None)
+
+
 def default_command(kind):
-    choices = list(APPS[kind].values())
     saved = preferences().get(kind)
-    return saved if saved in choices and shutil.which(saved) else next((c for c in choices if shutil.which(c)), choices[0])
+    choices = [installed_program(exe, saved) for exe in APPS[kind].values()]
+    return saved if saved and saved in choices else next((c for c in choices if c), next(iter(APPS[kind].values())))
+
+
+def tmux_template():
+    """Only seed missing defaults. Do not source user files or connect to an existing server."""
+    target = HOME / ".config/tmux/tmux.conf"
+    try:
+        if (not shutil.which("tmux") or os.environ.get("XDG_CONFIG_HOME") not in (None, "", str(HOME / ".config"))
+                or os.path.lexists(HOME / ".tmux.conf") or os.path.lexists(target)
+                or any(p.is_symlink() for p in target.parents)
+                or TMUX_STOCK.is_symlink() or not TMUX_STOCK.is_file() or TMUX_STOCK.stat().st_size != 4185):
+            return None
+        data = TMUX_STOCK.read_bytes()
+        if hashlib.sha256(data).hexdigest() != TMUX_HASH:
+            return None
+    except OSError:
+        return None
+    # Noble tmux lacks the new extended-keys-format option. Use its builtin
+    # key list instead of relying on Arch's help launcher.
+    text = data.decode().replace("set -g extended-keys-format csi-u\n", "")
+    return target, "".join('bind ? list-keys\n' if "omarchy-menu-tmux-keybindings" in line else line
+                            for line in text.splitlines(keepends=True))
+
+
+def init_tmux(menu):
+    tr = menu["tr"]
+    create = tr("创建 ~/.config/tmux/tmux.conf（新服务生效）", "Create ~/.config/tmux/tmux.conf for new servers")
+    if menu["wofi_pick"]("Tmux", [tr("取消", "Cancel"), create], 570, 180) != create:
+        return
+    template = tmux_template()
+    if not template:
+        raise ValueError(tr("已有自定义配置或模板不可用，未更改", "Custom config or unavailable template. No changes."))
+    target, text = template
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+        path = Path(stage) / "tmux.conf"
+        path.write_text(text)
+        os.link(path, target)  # Atomic, fails if the user created a file while the menu was open.
+
+
+def android_filter():
+    marker = INDICATORS / "night"
+    try:
+        return (os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app" and not QUEUE.is_symlink()
+                and (not QUEUE.exists() or QUEUE.is_dir())
+                and not any(p.is_symlink() for p in (marker, *marker.parents))
+                and (not marker.exists() or (marker.is_file() and marker.stat().st_size == 0
+                                             and marker.stat().st_nlink == 1)))
+    except OSError:
+        return False
+
+
+def sync_filter():
+    """The APK understands a warm overlay switch, not colour temperatures or gamma ramps."""
+    if not android_filter():
+        raise ValueError("Android desktop required")
+    QUEUE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=QUEUE) as stage:
+        path = Path(stage) / "request"
+        path.write_text(json.dumps({"action": "night_mode", "enabled": is_on("nightlight")}))
+        path.replace(QUEUE / f"night_{time.time_ns()}.json")
+
+
+def set_filter(enabled, env):
+    if not android_filter():
+        raise ValueError("Android desktop required")
+    if is_on("nightlight") != enabled:
+        subprocess.run(["/usr/local/bin/omarchy-indicator", "toggle", "night"], env=env, check=True)
+        if is_on("nightlight") != enabled:
+            raise ValueError("Could not change warm filter")
+    sync_filter()
 
 
 def icons():
@@ -109,21 +206,42 @@ def routes(english=False):
         "setup.monitor": label("显示", "Display"),
         "setup.bluetooth": label("蓝牙", "Bluetooth"),
         "setup.region.edition": label("下载线路", "Download mirrors"),
-        "setup.default.browser.omarchy": "Omarchy (WebKitGTK)",
         "update.process.shell": label("重启顶栏和 Dock", "Restart bar and Dock"),
         "update.config.hyprland": label("重载 Sway 配置", "Reload Sway config"),
         "appearance.windows.transparency.glassy": label("玻璃感（无模糊）", "Glass (no blur)"),
         "appearance.workspace-layout.dwindle": label("自动分屏", "Auto split"),
         "appearance.workspace-layout.floating": label("浮动窗口", "Floating"),
         "appearance.workspace-layout.default": label("按 Sway 配置", "Follow Sway"),
+        "appearance.windows.corners": label("菜单与面板圆角", "Menu and panel corners"),
+        "appearance.windows.corners.theme": label("跟随主题", "Follow theme"),
+        "appearance.windows.corners.sharp": label("直角", "Sharp"),
+        "appearance.windows.corners.rounded": label("圆角", "Rounded"),
+        "appearance.animations-on": label("开启菜单与面板动效", "Enable menu and panel transitions"),
+        "appearance.animations-off": label("关闭菜单与面板动效", "Disable menu and panel transitions"),
     })
+    prefs = preferences()
+    if "gtk-corners" in prefs or "gtk-animations" in prefs:
+        result["update.config.shell"] = label("重置菜单与面板圆角、动效", "Reset menu and panel corners and transitions")
+    if android_filter():
+        result["setup.config.hyprsunset"] = label("Android 桌面暖色滤镜", "Android desktop warm filter")
+        result["update.process.hyprsunset"] = label("重新应用 Android 暖色滤镜", "Reapply Android warm filter")
+        if is_on("nightlight"):
+            result["update.config.hyprsunset"] = label("恢复 Android 滤镜默认值（关闭）", "Reset Android warm filter to off")
+    if tmux_template():
+        result["update.config.tmux"] = label("初始化 Tmux 配置（Ubuntu）", "Create Ubuntu tmux config")
     for name in ("about", "screensaver"):
         for choice in ("text", "image", "default"):
             result[f"appearance.branding.{name}.{choice}"] = ""
     for kind, programs in APPS.items():
         for key, exe in programs.items():
-            if shutil.which(exe):
-                result.setdefault(f"setup.default.{kind}.{key}", "")
+            installed = installed_program(exe, prefs.get(kind))
+            if installed:
+                route = f"setup.default.{kind}.{key}"
+                result[route] = "Omarchy (WebKitGTK)" if key == "omarchy" else ""
+                if installed == "omarchy-plain":
+                    result[route] = label("纯文本（内置 GTK）", "Plain text (built-in GTK)")
+                elif key == "plain" and installed != "plain":
+                    result[route] = label("纯文本", "Plain text") + f" ({installed})"
     for name in TOGGLES:
         for suffix in ("on", "off"):
             result[f"trigger.toggle.{name}-{suffix}"] = ""
@@ -145,13 +263,19 @@ def is_on(name):
 
 def state(key):
     group, _, choice = key.rpartition(".")
+    if key in ("appearance.animations-on", "appearance.animations-off"):
+        active = preferences().get("gtk-animations") is not False
+        return key.endswith("-on") != active, False
+    if group == "appearance.windows.corners":
+        return True, choice == preferences().get("gtk-corners", "theme")
     if group in ("trigger.toggle", "appearance.windows") and choice.endswith(("-on", "-off")):
         name, suffix = choice.rsplit("-", 1)
         if name in (*TOGGLES, "gaps", "one-window-ratio"):
             return (suffix == "on") != is_on(name), False
     if group.startswith("setup.default."):
         kind = group.rsplit(".", 1)[1]
-        return True, default_command(kind) == APPS[kind][choice]
+        exe = APPS[kind][choice]
+        return True, default_command(kind) in (exe, *ALTERNATIVES.get(exe, ()))
     if group == "appearance.windows.transparency":
         return True, choice == preferences().get("opacity", "opaque")
     if group == "appearance.workspace-layout":
@@ -223,7 +347,6 @@ def needs_watch(settings):
 
 def watch():
     # One subscriber per compositor socket. On logout swaymsg exits on its own.
-    import hashlib
     socket = os.environ["SWAYSOCK"]
     key = hashlib.sha256(socket.encode()).hexdigest()[:20]
     with open("/tmp/omarchy-windows-" + key + ".lock", "a") as lock:
@@ -249,6 +372,11 @@ def watch():
 
 
 def restore():
+    if android_filter() and is_on("nightlight"):
+        try:
+            sync_filter()
+        except OSError as exc:
+            print(f"Cannot restore warm filter: {exc}", file=sys.stderr)
     settings = preferences()
     if settings:
         apply_windows(settings)
@@ -290,7 +418,33 @@ def execute(key, menu):
         subprocess.Popen([default_command("browser"), DOCS[key]], env=env)
     elif group.startswith("setup.default."):
         kind = group.rsplit(".", 1)[-1]
-        save(kind, APPS[kind][value])
+        installed = installed_program(APPS[kind][value], preferences().get(kind))
+        if not installed:
+            raise ValueError(tr("程序未安装", "Program not installed"))
+        save(kind, installed)
+    elif group == "appearance.windows.corners":
+        if value not in ("theme", "sharp", "rounded"):
+            raise ValueError(key)
+        save("gtk-corners", None if value == "theme" else value)
+    elif key in ("appearance.animations-on", "appearance.animations-off"):
+        save("gtk-animations", key.endswith("-on"))
+    elif key == "update.config.shell":
+        reset = tr("仅恢复菜单与面板圆角、动效", "Reset only menu and panel corners and transitions")
+        if menu["wofi_pick"](tr("恢复默认外观", "Restore defaults"), [tr("取消", "Cancel"), reset], 570, 170) == reset:
+            save_preferences({"gtk-corners": None, "gtk-animations": None})
+    elif key == "update.config.tmux":
+        init_tmux(menu)
+    elif key == "setup.config.hyprsunset":
+        current = is_on("nightlight")
+        options = {label + ("  ✓" if current == active else ""): active
+                   for active, label in ((True, tr("开启", "On")), (False, tr("关闭", "Off")))}
+        selected = menu["wofi_pick"](tr("Android 桌面暖色滤镜", "Android desktop warm filter"), list(options), 380, 170)
+        if selected in options:
+            set_filter(options[selected], env)
+    elif key == "update.process.hyprsunset":
+        sync_filter()
+    elif key == "update.config.hyprsunset":
+        set_filter(False, env)
     elif key == "setup.keyboard.input-methods":
         subprocess.Popen(["fcitx5-configtool"], env=env)
     elif key == "setup.git":
@@ -299,7 +453,7 @@ def execute(key, menu):
         path = HOME / (".XCompose" if value == "xcompose" else ".config/sway/config")
         editor = default_command("editor")
         cmd = [editor, str(path)]
-        if editor in ("nvim", "vim", "hx", "emacs"):
+        if editor in ("nvim", "vim", "hx", "helix", "emacs", "nano", "micro"):
             cmd = [default_command("terminal"), "-e", *cmd]
         subprocess.Popen(cmd, env=env)
     elif group.startswith("appearance.branding.") or key in ("system.screensaver", "system.about"):

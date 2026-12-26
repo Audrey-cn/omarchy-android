@@ -368,11 +368,20 @@ def execute_item_action(key, item, zh_label):
     try:
         dispatch(key, item, zh_label)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        try:
+            tools()["note_error"](exc)
+        except (OSError, KeyError, ValueError):
+            pass
         wofi_pick(tr("操作未完成", "Could not finish"), [(str(exc) or zh_label).partition("\n")[0][:120]], 520, 160)
 
 
 def dispatch(key, item, zh_label):
     if handle_special_route(key):
+        return
+    if (key.startswith(("setup.network.", "setup.region.edition.", "setup.plugin.", "update.hardware."))
+            or key in {"setup.security.fingerprint", "setup.security.ssh-agent", "update.themes", "update.icons", "update.games", "system.logout", "system.suspend", "update.time", "learn.herdr-keybindings"}
+            ) and key in noble()["capabilities"](globals())[0] and key != "setup.network.dns":
+        noble()["execute"](key, globals())
         return
     if key in ("appearance.font", "setup.region.language"):
         choose_provider(key)
@@ -459,6 +468,10 @@ def actions():
     return sibling("omarchy-menu-actions.py")
 
 
+def noble():
+    return sibling("omarchy-noble.py")
+
+
 def tools():
     return sibling("omarchy-tools.py")
 
@@ -490,7 +503,7 @@ def bar_state(key):
 
 
 CORE = {"apps", "appearance.font", "appearance.theme", "appearance.background", "setup.region.language",
-        "learn.keybindings", "system.about", "system.snapshots", "system.snapshots.restore", "update.omarchy", "setup.network", "setup.region.edition"}
+        "learn.keybindings", "system.about", "system.snapshots", "system.snapshots.restore", "update.omarchy"}
 
 
 def prepared_menu(menu):
@@ -503,7 +516,9 @@ def prepared_menu(menu):
         if parent in menu:
             target = parent + ".desktop" if parent + ".desktop" in menu else parent
             menu.setdefault(target + ".cc-switch", {"label":"CC Switch", "icon":"󰣆"})
-    extras = {"setup.default.browser.omarchy": ("Omarchy", "󰖟"),
+    extras = {"setup.network.status": ("Network status", "󰖩"),
+              "setup.region.edition.settings": ("Custom routes", "󰒍"),
+              "setup.default.browser.omarchy": ("Omarchy", "󰖟"),
               "appearance.workspace-layout.default": ("Sway", "󱂬"),
               "setup.monitor": ("Display", "󰍹"), "setup.bluetooth": ("Bluetooth", "󰂯")}
     for key, (label, icon) in extras.items():
@@ -536,6 +551,8 @@ class MenuModel:
             except OSError as error:
                 # A denied optional device probe must not take down unrelated menus.
                 print(f"Menu capabilities: {error}", file=sys.stderr)
+        self.guest, self.checked = noble()["capabilities"](globals())
+        self.extras.update(self.guest)
         self.software = None
         self.usable = {}
 
@@ -572,6 +589,8 @@ class MenuModel:
         if key.startswith("appearance.dock.") and key not in self.groups:
             setting, choice = dock_choice(key)
             return not (setting == "position" and occupied(choice)), sibling("omarchy-dock")["settings"]()[setting] == choice
+        if key in self.guest:
+            return True, key in self.checked
         if key in self.extras:
             return actions()["state"](key)
         return True, False

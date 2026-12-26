@@ -519,4 +519,11 @@
     <string name="omarchy_stop_desktop">停止桌面</string>
     <string name="omarchy_stop_desktop_menu">关闭桌面</string>
     <string name="omarchy_stop_desktop_confirm">关闭所有 Linux 窗口并停止后台服务？</string>
+    <string name="omarchy_menu_request">Omarchy 桌面请求</string>
+    <string name="omarchy_menu_wifi">要打开 Android 的 Wi-Fi 设置吗？如果系统支持，可在那里选择当前网络并分享二维码。</string>
+    <string name="omarchy_menu_bluetooth">要打开 Android 的蓝牙设置吗？</string>
+    <string name="omarchy_menu_time">要打开 Android 的日期和时间设置吗？</string>
+    <string name="omarchy_menu_security">要打开 Android 的安全设置吗？生物识别由手机系统管理。</string>
+    <string name="omarchy_menu_background">要将桌面切到后台吗？Android 可能暂停后台应用。</string>
+    <string name="omarchy_menu_unavailable">此设备无法打开该设置页面。</string>
 </resources>
