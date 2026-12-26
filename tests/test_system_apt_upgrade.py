@@ -307,3 +307,32 @@ echo OMARCHY_APT_STAGE=verify
 echo OMARCHY_APT_STAGE=complete
 test "$mode" = ok
 '''
+
+
+class LegacyDesktopHandoff(unittest.TestCase):
+    def test_known_upgrade_commands_never_apply_inside_the_live_desktop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apt = root / "apt-get"
+            upstream = root / "upstream"
+            upstream.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$0.log"\n')
+            upstream.chmod(0o700)
+            source = ASSET.with_name("omarchy-apt-request.sh").read_text()
+            apt.write_text(source.replace("/usr/bin/apt-get", '"$REAL_APT"'))
+            apt.chmod(0o700)
+
+            def invoke(*args):
+                return subprocess.run([str(apt), *args], capture_output=True, text=True,
+                                      env={"REAL_APT": str(upstream)}, timeout=3)
+
+            for args in (["upgrade"], ["--no-remove", "--no-install-recommends", "-o",
+                                        "Dpkg::Options::=--force-confold", "upgrade"]):
+                self.assertEqual(75, invoke(*args).returncode)
+                self.assertFalse((root / "upstream.log").exists())
+                request, = root.glob("request-*")
+                self.assertEqual(request.read_bytes(), b"")
+                request.unlink()
+            for args in (["update"], ["install", "python3"], ["--simulate", "upgrade"], ["check"]):
+                self.assertEqual(0, invoke(*args).returncode)
+                self.assertEqual(args, (root / "upstream.log").read_text().splitlines())
+                self.assertFalse(list(root.glob("request-*")))
