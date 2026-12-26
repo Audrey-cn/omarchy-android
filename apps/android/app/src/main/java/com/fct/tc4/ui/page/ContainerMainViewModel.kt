@@ -528,17 +528,46 @@ class ContainerMainViewModel(
         }
     }
 
+    private suspend fun displayHelper(app: Application, acceptance: Boolean): String? {
+        val mode = if (acceptance) "acceptance" else "production"
+        // The installed YAML and rollback payload stay intact. /tmp is app-private.
+        return try {
+            withContext(Dispatchers.IO) {
+                val file = File.createTempFile("omarchy-display-", ".py", File(app.filesDir, "tmp"))
+                app.assets.open("omarchy-display.py").use { input ->
+                    file.outputStream().use { input.copyTo(it) }
+                }
+                "python3 -B /tmp/${file.name} $mode"
+            }
+        } catch (error: java.io.IOException) {
+            Log.e(TAG, "Cannot prepare desktop startup helper", error)
+            null
+        }
+    }
+
     private suspend fun startGuestDisplay(command: String, restarting: Boolean): Boolean {
+        val app = getApplication<Application>()
+        val acceptance = app.packageName.endsWith(".acceptance")
         if (!restarting || code != "omarchy") {
-            sendStartupCommand(command)
+            if (code != "omarchy") {
+                sendStartupCommand(command)
+                return true
+            }
+            val helper = displayHelper(app, acceptance) ?: return false
+            val theme = "/usr/local/bin/omarchy-theme-engine.py"
+            val bridge = "python3 /usr/local/bin/omarchy-deck-bridge.py"
+            val startup = command.replace("$theme restore", "$helper theme")
+                .replace("$theme set tokyo-night", "$helper initial")
+            if (acceptance && bridge !in startup) return false
+            sendStartupCommand(if (acceptance) startup.replace(bridge, "$helper bridge") else startup)
             return true
         }
-        val app = getApplication<Application>()
+        val helper = displayHelper(app, acceptance) ?: return false
         val completion = File(app.filesDir, "tmp/.omarchy-x11-recovery-${java.util.UUID.randomUUID()}")
         // /tmp is the guest bind of filesDir/tmp. Never replay a legacy startup
         // block on recovery: it can duplicate audio, D-Bus and deck daemons.
         sendStartupCommand("( if [ -x /usr/local/bin/omarchy-recover-x11 ]; then " +
-            "/usr/local/bin/omarchy-recover-x11 >/tmp/x11-recovery.log 2>&1; result=\$?; " +
+            "$helper recover >/tmp/x11-recovery.log 2>&1; result=\$?; " +
             "else result=127; fi; printf '%s\\n' \"\$result\" > /tmp/${completion.name}; ) &")
         return try {
             val status = withTimeoutOrNull(30_000L) {
