@@ -15,6 +15,10 @@ omarchy-component-update inventory --json
 
 保留原容器，关闭运行的桌面和应用，先做可恢复的离线备份。完整备份需要覆盖 Ubuntu 文件树、用户目录和运行环境，单独导出个人文件无法还原 APT 状态。不要将初装镜像解压到现有容器上。独立 Termux 环境见 [Termux 安装与保留旧容器](termux-proot.md)。
 
+在 Android 上制作冷备时，先停止容器，保留原目录，在独立副本上升级。检查复制命令的退出状态，逐项核对文件内容、软链接、权限和已安装包版本。部分 PRoot 环境中的 `usr/share/fonts/androidm` 是权限为 `000` 的字体挂载占位目录，可能让归档工具报错。遇到读入错误请停止升级，确认挂载已经解除，备份工具能保留该目录和权限后再重试。不要忽略读取错误或更改 Android 系统字体权限。
+
+需要回退整个系统时，停机后先另存升级以来的新文件和当前容器，再恢复升级前的完整备份。进入桌面前核对包清单并运行 `dpkg --audit`，启动桌面后复查个人配置、壁纸和输入法。新版 APK 在启动或恢复有个人配置的旧桌面时会跳过旧主题脚本的自动写入。这项保护不涉及手动切换主题。
+
 本地候选包尚未上线。验收时使用与候选一起提供的独立更新器，避免旧版菜单安装后触发配置重写。先从独立的构建记录核对更新器和目录清单的 SHA-256。将整个候选目录复制到 Ubuntu 内，从该目录运行以下命令。运行时标识要求见下一节。
 
 ```sh
@@ -68,6 +72,8 @@ python3 /tmp/omarchy-component-update install desktop --version "$CANDIDATE_VERS
 该路径在本机验证目录中清单的预期摘要，再按清单核验包本体，通过同一套兼容检查、安装事务与恢复入口。正式发布时使用 `desktop-v<版本号>` 独立标签并上传 DEB、JSON 和对应的独立更新脚本；不改变 APK 的 latest 指向。
 
 ## English
+
+For a system upgrade, stop the guest, retain the original and verify an independent copy before upgrading it. Check file contents, symbolic links, modes and installed versions. A mode-000 font mount placeholder at `usr/share/fonts/androidm` can cause an incomplete archive on Android. Treat read errors as a failed backup. Leave Android system fonts untouched. For a full rollback, stop the guest, save any new work separately, retain the upgraded tree and restore the complete pre-upgrade backup. Compare package versions, run `dpkg --audit` and verify personal settings after restart. Desktop component recovery alone cannot revert APT changes.
 
 Use **Updates & maintenance** in Ubuntu to inspect the installed desktop component and check compatibility. Installation requires root inside the guest. From the terminal, run `omarchy-component-update status --json`, then `omarchy-component-update check --json`. Run `omarchy-component-update install desktop` only when ready to update. Check `installed_version` afterwards.
 
