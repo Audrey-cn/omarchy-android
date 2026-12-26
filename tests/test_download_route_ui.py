@@ -3,6 +3,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -196,11 +197,47 @@ class DownloadRouteUiTests(unittest.TestCase):
         self.assertFalse(panel.upd_desk_failure.visible)
         self.assertFalse(panel.upd_apt_failure.visible)
 
-    def make_panel(self):
+    def test_android_upgrade_opens_backup_request_without_a_live_refresh_or_shell(self):
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp", prefix="system-") as directory,
+            patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot-app", OMARCHY_ANDROID_UPDATES=directory),
+            patch.object(self.panel.GLib, "idle_add") as schedule,
+            patch.object(self.panel, "launch_bg") as launch,
+        ):
+            panel = self.make_panel(rows={})
+            schedule.assert_not_called()
+            del panel._render_update_state
+            panel._render_update_state({"desktop": {"state": "available"}, "apt": {"state": "available"}})
+            self.assertTrue(panel.upd_desk_btn.visible)
+            self.assertTrue(panel.upd_apt_btn.visible)
+            self.assertFalse(panel.upd_all_btn.visible)
+            self.assertIn("完整备份", panel.upd_apt_hint.label)
+            panel.upd_apt_btn.signals["clicked"](panel.upd_apt_btn)
+            self.assertTrue((Path(directory) / "request").is_file())
+            self.assertIn("系统备份与回滚", panel.upd_apt_hint.label)
+            with patch.object(self.panel.runpy, "run_path", return_value={}):
+                panel.upd_apt_btn.signals["clicked"](panel.upd_apt_btn)
+                self.assertIn("更新 Android 应用", panel.upd_apt_hint.label)
+            launch.assert_not_called()
+
+    def test_termux_keeps_its_own_update_actions(self):
+        with (patch.dict(os.environ, OMARCHY_RUNTIME_KIND="proot"),
+              patch.object(self.panel.GLib, "idle_add") as schedule):
+            panel = self.make_panel(rows={})
+            schedule.assert_called_once_with(panel._trigger_update_check)
+            del panel._render_update_state
+            panel._render_update_state({"apt": {"state": "available"}})
+            self.assertTrue(panel.upd_all_btn.visible)
+            with patch.object(panel, "_run_update_terminal") as terminal:
+                panel.upd_apt_btn.signals["clicked"](panel.upd_apt_btn)
+                self.assertEqual(terminal.call_args.args[-1], "/usr/local/bin/omarchy-updates apply apt")
+
+    def make_panel(self, rows=None):
         panel = self.panel.OmarchyPanel.__new__(self.panel.OmarchyPanel)
         Widget.__init__(panel)
         panel.box = Widget()
-        panel._load_update_rows = lambda: {"desktop": {"state": "current"}, "apt": {"state": "current"}}
+        panel._load_update_rows = lambda: rows if rows is not None else {
+            "desktop": {"state": "current"}, "apt": {"state": "current"}}
         panel._render_update_state = lambda _: None
         panel.build_update()
         return panel

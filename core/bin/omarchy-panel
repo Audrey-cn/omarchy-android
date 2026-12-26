@@ -12,6 +12,7 @@ Replaces plain wofi text menus when clicking top-bar widgets:
 """
 import os
 import re
+import runpy
 import sys
 import math
 import glob
@@ -854,6 +855,20 @@ class OmarchyPanel(Gtk.Window):
         launch_bg(f"alacritty -e bash -c {shlex.quote(script)}")
         Gtk.main_quit()
 
+    def _request_system_maintenance(self, _button):
+        # Older desktops may still have a live-session updater. Only use the
+        # explicit request helper, never fall back to running that updater.
+        updater = os.path.join(os.path.dirname(os.path.realpath(__file__)), "omarchy-updates")
+        try:
+            request = runpy.run_path(updater).get("request_android_maintenance")
+            sent = request and request()
+        except (OSError, ImportError, SyntaxError):
+            sent = False
+        if sent:
+            self.upd_apt_hint.set_text("请在应用「系统备份与回滚」中确认")
+        else:
+            self.upd_apt_hint.set_text("请更新 Android 应用并重新进入桌面")
+
     def _load_update_rows(self):
         try:
             out = subprocess.check_output(
@@ -949,12 +964,12 @@ class OmarchyPanel(Gtk.Window):
         else:
             self.upd_apt_status.set_text("未检查")
             self._set_badge_class(self.upd_apt_status, "panel-dim")
-        self.upd_apt_btn.set_visible(apt_has_upd)
+        self.upd_apt_btn.set_visible(self.android_app or apt_has_upd)
         self._set_update_failure(self.upd_apt_failure, a)
 
         # Primary 1-click button
         total_paths = int(desktop_has_upd and not interrupted) + int(apt_has_upd)
-        self.upd_all_btn.set_visible(total_paths > 0)
+        self.upd_all_btn.set_visible(not self.android_app and total_paths > 0)
         if total_paths > 0:
             self.upd_all_btn.set_label(
                 f"󰚰  一键更新全部 ({total_paths} 项)" if total_paths > 1 else "󰚰  一键更新可用项"
@@ -1085,6 +1100,7 @@ class OmarchyPanel(Gtk.Window):
 
     def build_update(self):
         self.set_size_request(410, -1)
+        self.android_app = os.environ.get("OMARCHY_RUNTIME_KIND") == "proot-app"
 
         # Header row
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -1206,17 +1222,20 @@ class OmarchyPanel(Gtk.Window):
         c2_top.pack_end(self.upd_apt_status, False, False, 0)
         c2.pack_start(c2_top, False, False, 0)
         c2_bot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        c2_sub = Gtk.Label(label="Ubuntu 基础库与已配置软件源 (APT)", xalign=0)
-        c2_sub.get_style_context().add_class("panel-dim")
-        c2_bot.pack_start(c2_sub, True, True, 0)
-        self.upd_apt_btn = Gtk.Button(label="更新")
+        hint = "应用确认后关闭桌面，先完整备份再升级" if self.android_app else "Ubuntu 基础库与已配置软件源 (APT)"
+        self.upd_apt_hint = Gtk.Label(label=hint, xalign=0)
+        self.upd_apt_hint.get_style_context().add_class("panel-dim")
+        c2_bot.pack_start(self.upd_apt_hint, True, True, 0)
+        self.upd_apt_btn = Gtk.Button(label="备份并升级" if self.android_app else "更新")
         self.upd_apt_btn.get_style_context().add_class("panel-btn")
-        self.upd_apt_btn.connect(
-            "clicked",
-            lambda _: self._run_update_terminal(
-                "升级 Linux 系统软件包", "/usr/local/bin/omarchy-updates apply apt"
-            ),
-        )
+        if self.android_app:
+            self.upd_apt_btn.connect("clicked", self._request_system_maintenance)
+        else:
+            self.upd_apt_btn.connect(
+                "clicked", lambda _: self._run_update_terminal(
+                    "升级 Linux 系统软件包", "/usr/local/bin/omarchy-updates apply apt"
+                ),
+            )
         c2_bot.pack_end(self.upd_apt_btn, False, False, 0)
         c2.pack_start(c2_bot, False, False, 0)
         self.upd_apt_failure = self._update_failure_label(c2)
@@ -1255,6 +1274,8 @@ class OmarchyPanel(Gtk.Window):
                 "/usr/local/bin/omarchy-component-update inventory",
             ),
         ]:
+            if self.android_app and cmd.startswith("apt-get autoremove"):
+                continue
             b = Gtk.Button(label=lbl)
             b.set_alignment(0, 0.5)
             b.get_style_context().add_class("panel-btn")
@@ -1277,7 +1298,8 @@ class OmarchyPanel(Gtk.Window):
                 for k in ("desktop", "apt")
             )
         )
-        if needs_auto:
+        # Opening the app's backup action must not start a concurrent APT refresh.
+        if needs_auto and not self.android_app:
             GLib.idle_add(self._trigger_update_check)
 
     def on_key(self, _w, ev):
