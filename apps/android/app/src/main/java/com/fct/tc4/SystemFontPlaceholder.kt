@@ -14,7 +14,7 @@ internal class SystemFontPlaceholder(
     private val data: File,
     private val noBackup: File,
     private val uid: Int,
-    private val stat: (File) -> Info,
+    private val stat: (File) -> Info?,
     private val chmod: (File, Int) -> Unit
 ) {
     data class Info(val device: Long, val inode: Long, val owner: Int, val mode: Int, val mtime: Long)
@@ -38,17 +38,38 @@ internal class SystemFontPlaceholder(
     }
 
     private fun identity(root: File, info: Info): String {
-        val base = stat(root)
+        val base = checkNotNull(stat(root))
         check(base.owner == uid && info.owner == uid && info.device == base.device)
         return "${root.name}|v1|$uid|${base.device}|${base.inode}|${info.inode}|${info.mtime}|000"
     }
 
+    // Android's canonical path / Files.isDirectory checks may fail on a
+    // directory with no access bits. Use lstat on every component instead.
+    // stat returns null for a missing component, symlink or non-directory.
+    private fun checkRoot(root: File) {
+        check(root == rootFor(root.name))
+        if (root.parentFile == store) {
+            check(stat(noBackup)?.owner == uid && stat(store)?.owner == uid)
+        }
+    }
+
+    fun checkedParent(root: File): File? {
+        checkRoot(root)
+        var parent = root
+        val base = checkNotNull(stat(root))
+        check(base.owner == uid)
+        for (name in PATH.substringBeforeLast('/').split('/')) {
+            parent = File(parent, name)
+            val info = stat(parent) ?: return null
+            check(info.device == base.device && info.owner == uid)
+        }
+        return parent
+    }
+
     fun inspect(root: File): File? {
         check(!needsReconciliation()) { "Recover font permissions first" }
-        check(root == rootFor(root.name))
-        val dir = File(root, PATH)
-        if (dir.canonicalFile != dir.absoluteFile || !Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) return null
-        val info = stat(dir)
+        val dir = File(checkedParent(root) ?: return null, PATH.substringAfterLast('/'))
+        val info = stat(dir) ?: return null
         if (info.mode != 0) return null
         val stamp = identity(root, info)
         val temp = File.createTempFile(".font-", ".tmp", noBackup)
@@ -78,20 +99,19 @@ internal class SystemFontPlaceholder(
         check(fields.size == 8 && fields[1] == "v1" && fields[2] == uid.toString() &&
             fields.subList(3, 7).all { it.toLongOrNull() != null } && fields[7] == "000")
         val root = rootFor(fields[0])
-        check(root.canonicalFile == root.absoluteFile)
+        checkRoot(root)
         // A failed staging copy may already have been discarded by the snapshot engine.
         if (root.parentFile == store && Files.notExists(root.toPath(), NOFOLLOW_LINKS)) {
             Files.delete(record.toPath())
             return
         }
-        val dir = File(root, PATH)
-        check(dir.canonicalFile == dir.absoluteFile && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
-        val info = stat(dir)
+        val dir = File(checkNotNull(checkedParent(root)), PATH.substringAfterLast('/'))
+        val info = checkNotNull(stat(dir))
         check(stamp == identity(root, info) && (info.mode == PRIVATE || info.mode == 0)) {
             "Font mount identity or permissions changed"
         }
         if (info.mode == PRIVATE) chmod(dir, 0)
-        check(stat(dir).mode == 0)
+        check(stat(dir)?.mode == 0)
         Files.delete(record.toPath())
     }
 }

@@ -2,6 +2,7 @@
 package com.fct.tc4
 
 import android.content.Context
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
@@ -19,9 +20,14 @@ internal class SystemTree(private val app: Context, private val progress: (Int) 
     private val font = SystemFontPlaceholder.PATH
     private val fonts = SystemFontPlaceholder(app.dataDir, app.noBackupFilesDir, android.os.Process.myUid(),
         stat = { file ->
-            val st = Os.lstat(file.path)
-            check(OsConstants.S_ISDIR(st.st_mode))
-            SystemFontPlaceholder.Info(st.st_dev, st.st_ino, st.st_uid, st.st_mode and 4095, st.st_mtime)
+            try {
+                val st = Os.lstat(file.path)
+                if (!OsConstants.S_ISDIR(st.st_mode)) null
+                else SystemFontPlaceholder.Info(st.st_dev, st.st_ino, st.st_uid, st.st_mode and 4095, st.st_mtime)
+            } catch (e: ErrnoException) {
+                if (e.errno != OsConstants.ENOENT) throw e
+                null
+            }
         },
         chmod = { dir, mode -> Os.chmod(dir.path, mode) })
 
@@ -92,7 +98,7 @@ internal class SystemTree(private val app: Context, private val progress: (Int) 
         }
         if (skip != null) {
             val out = File(target, font)
-            check(out.canonicalFile == out.absoluteFile && out.mkdir())
+            check(fonts.checkedParent(target) == out.parentFile && out.mkdir())
             Files.setLastModifiedTime(out.toPath(), Files.getLastModifiedTime(skip.toPath(), NOFOLLOW_LINKS))
             Os.chmod(out.path, 0)
             Files.setLastModifiedTime(out.parentFile!!.toPath(),

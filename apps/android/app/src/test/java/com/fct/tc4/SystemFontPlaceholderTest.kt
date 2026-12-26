@@ -38,8 +38,10 @@ class SystemFontPlaceholderTest {
             chmod(this, 0)
         }
 
+        fun directoryStat(file: File) = if (Files.isDirectory(file.toPath(), NOFOLLOW_LINKS)) stat(file) else null
+
         fun guard(change: (File, Int) -> Unit = ::chmod) =
-            SystemFontPlaceholder(data, noBackup, owner, ::stat, change)
+            SystemFontPlaceholder(data, noBackup, owner, ::directoryStat, change)
 
         fun interrupt(root: File, beforeReset: Boolean = true): File {
             val dir = empty(root)
@@ -122,9 +124,27 @@ class SystemFontPlaceholderTest {
         assertEquals(448, stat(unrelated).mode)
     }
 
+    @Test fun linkedParentIsNeverTraversedDuringInspectionOrRecovery() = fixture {
+        val dir = empty(active)
+        Files.createSymbolicLink(File(snapshot, "usr").toPath(), File(active, "usr").toPath())
+        assertNull(guard { _, _ -> fail("followed linked parent") }.inspect(snapshot))
+        assertEquals(0, stat(dir).mode)
+        Files.delete(File(snapshot, "usr").toPath())
+        val interrupted = interrupt(snapshot)
+        val parent = File(snapshot, "usr")
+        val held = File(snapshot, "held")
+        check(parent.renameTo(held))
+        Files.createSymbolicLink(parent.toPath(), held.toPath())
+        assertThrows(IllegalStateException::class.java) { guard { _, _ -> fail() }.reconcile() }
+        Files.delete(parent.toPath())
+        check(held.renameTo(parent))
+        guard().reconcile()
+        assertEquals(0, stat(interrupted).mode)
+    }
+
     @Test fun foreignGuestAndCorruptJournalAreRefusedBeforeAnyChmod() = fixture {
         val dir = empty(active)
-        val foreign = SystemFontPlaceholder(data, noBackup, owner + 1, ::stat) { _, _ -> fail() }
+        val foreign = SystemFontPlaceholder(data, noBackup, owner + 1, ::directoryStat) { _, _ -> fail() }
         assertThrows(IllegalStateException::class.java) { foreign.inspect(active) }
         assertFalse(record.exists())
         record.writeText("tree-" + "a".repeat(32))
