@@ -519,6 +519,7 @@
     <string name="omarchy_onboarding_microphone_granted">✓ Microphone allowed</string>
     <string name="omarchy_onboarding_microphone_grant">Allow microphone</string>
     <string name="omarchy_overlay_ime_hide">Hide system keyboard</string>
+    <string name="omarchy_display_retry">Display recovery failed. Linux is still running. Choose Enter GUI to retry.</string>
     <string name="omarchy_xserver_restart_failed">The previous display session could not be cleaned up. Exit the container and try again.</string>
     <string name="omarchy_container_start_failed">The desktop could not start. Exit the container and try again.</string>
     <string name="omarchy_startup_container">Starting Linux container…</string>

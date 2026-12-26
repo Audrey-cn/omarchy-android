@@ -508,6 +508,7 @@
     <string name="omarchy_onboarding_microphone_granted">✓ 已允許麥克風</string>
     <string name="omarchy_onboarding_microphone_grant">允許麥克風</string>
     <string name="omarchy_overlay_ime_hide">隱藏系統鍵盤</string>
+    <string name="omarchy_display_retry">桌面顯示尚未恢復，Linux 工作階段仍在執行。點選「進入圖形介面」重試。</string>
     <string name="omarchy_xserver_restart_failed">無法清理上一次顯示工作階段。請退出容器後重試。</string>
     <string name="omarchy_container_start_failed">桌面無法啟動。請退出容器後重試。</string>
     <string name="omarchy_startup_container">正在啟動 Linux 容器…</string>

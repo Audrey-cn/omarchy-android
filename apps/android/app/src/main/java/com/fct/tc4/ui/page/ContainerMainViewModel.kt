@@ -25,6 +25,7 @@ import android.net.LocalSocketAddress
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import android.widget.Toast
 import com.termux.x11.CmdEntryPointService
 import com.offsec.nhterm.backend.TerminalSession
 import androidx.lifecycle.AndroidViewModel
@@ -97,6 +98,7 @@ class ContainerMainViewModel(
 
     /** 是否启动过 X server（避免未启动时就发送 ACTION_STOP 导致创建 :xserver 进程） */
     private var xserverStarted = false
+    private var guestRecoveryPending = false
     private var exited = false
     private var explicitExitCompleted = false
     private var ownedSession: TerminalSession? = null
@@ -433,8 +435,44 @@ class ContainerMainViewModel(
             xserverLaunch = XServerLaunch(xserverArgs, guestCommand)
             val app = getApplication<Application>()
             val socket = File(app.filesDir, "tmp/.X11-unix/X${extractDisplay(xserverArgs)}")
-            if (xserverStarted && isXSocketReady(socket)) return@withLock !exited
-            val restarting = xserverStarted
+            val restarting = xserverStarted || guestRecoveryPending
+            val recovering = restarting && code == "omarchy"
+
+            fun failed(): Boolean {
+                if (exited) return false
+                if (recovering) {
+                    // Recovery can refuse to replace a compositor with live user windows.
+                    // Leave the terminal, clients and foreground service under their owner.
+                    guestRecoveryPending = true
+                    Toast.makeText(app, R.string.omarchy_display_retry, Toast.LENGTH_LONG).show()
+                } else {
+                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
+                }
+                return false
+            }
+
+            suspend fun startDisplay(): Boolean {
+                if (exited) return false
+                if (recovering) guestRecoveryPending = true
+                val ready = try {
+                    startGuestDisplay(guestCommand, restarting)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (!recovering) throw error
+                    Log.e(TAG, "Guest display recovery failed", error)
+                    false
+                }
+                if (!ready || (recovering && !isXSocketReady(socket))) return failed()
+                guestRecoveryPending = false
+                return !exited
+            }
+
+            if (xserverStarted && isXSocketReady(socket)) {
+                // A live Android listener does not imply that the guest recovered.
+                // Retry only the guest helper, without cycling X11 or replaying boot.
+                return@withLock !exited && (!guestRecoveryPending || startDisplay())
+            }
             xserverStarted = false
             // ACTION_STOP kills the process, while BIND_AUTO_CREATE may create
             // a fresh idle service immediately. Wait for the OLD PIDs only.
@@ -446,8 +484,7 @@ class ContainerMainViewModel(
                     })
                 } catch (error: RuntimeException) {
                     Log.e(TAG, "Previous X server could not be stopped", error)
-                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                    return@withLock false
+                    return@withLock failed()
                 }
                 val stopped = withTimeoutOrNull(2_000L) {
                     while (xserverProcesses().any { it.pid in previousPids }) delay(50)
@@ -455,16 +492,14 @@ class ContainerMainViewModel(
                 } ?: false
                 if (!stopped) {
                     Log.e(TAG, "Previous X server did not stop; refusing duplicate native startup")
-                    stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                    return@withLock false
+                    return@withLock failed()
                 }
             }
             currentCoroutineContext().ensureActive()
             if (exited) return@withLock false
             if (socket.exists() && !socket.delete()) {
                 Log.e(TAG, "Cannot remove stale X server socket: $socket")
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
+                return@withLock failed()
             }
             val envKeys = arrayOf(
                 "TMPDIR", "XKB_CONFIG_ROOT",
@@ -485,26 +520,18 @@ class ContainerMainViewModel(
                 })
             } catch (error: RuntimeException) {
                 Log.e(TAG, "X server service could not be started", error)
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
+                return@withLock failed()
             }
             xserverStarted = true
             val ready = withTimeoutOrNull(15_000L) {
                 while (!exited && !isXSocketReady(socket)) delay(100)
                 !exited
             } ?: false
-            if (!ready && !exited) {
-                Log.e(TAG, "X server socket did not become ready: $socket")
-                stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
+            if (!ready) {
+                if (!exited) Log.e(TAG, "X server socket did not become ready: $socket")
+                return@withLock failed()
             }
-            if (!ready) return@withLock false
-            // Starting only the Android listener cannot revive an X11-backed
-            // compositor that exited when the old listener died.
-            if (!startGuestDisplay(guestCommand, restarting)) {
-                if (!exited) stopRuntime(app.getString(R.string.omarchy_xserver_restart_failed))
-                return@withLock false
-            }
-            !exited
+            startDisplay()
         }
     }
 

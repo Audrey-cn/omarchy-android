@@ -80,6 +80,36 @@ class RuntimeOwnershipTests(unittest.TestCase):
         self.assertIn("else result=127", recovery)
         self.assertIn("status == 0 && !exited", recovery)
 
+    def test_recovery_failure_preserves_guest_and_retries_with_live_listener(self):
+        source = (JAVA / "ui/page/ContainerMainViewModel.kt").read_text()
+        launch = function(source, "private suspend fun ensureXServer(")
+        display = function(source, "private suspend fun startGuestDisplay(")
+        self.assertIn("displayHelper(app, acceptance) ?: return false", display)
+        self.assertIn("withTimeoutOrNull(30_000L)", display)
+        self.assertIn("status == 0 && !exited", display)
+        self.assertEqual(launch.count("stopRuntime("), 1)
+        self.assertRegex(launch, r"startDisplay\(\)\s*}\s*$")
+        for locale in ("values", "values-zh-rCN", "values-zh-rTW"):
+            strings = ET.parse(ROOT / f"apps/android/app/src/main/res/{locale}/strings.xml")
+            self.assertTrue(strings.find("string[@name='omarchy_display_retry']").text)
+        # Run the actual retry branch and owner policy with a simulated native listener.
+        policy = launch[launch.index("val restarting ="):launch.index("xserverStarted = false")]
+        java, libraries = kotlin_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            probe = tmp / "Reconnect.kt"
+            probe.write_text(RECONNECT_HARNESS.replace("/* policy */", policy))
+            classes = tmp / "classes"
+            result = subprocess.run([
+                java, "-cp", str(libraries / "*"), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+                "-no-stdlib", "-no-reflect", "-classpath", str(next(libraries.glob("kotlin-stdlib-*.jar"))),
+                "-d", str(classes), str(probe),
+            ], text=True, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            run = subprocess.run([java, "-cp", os.pathsep.join([str(classes), str(libraries / "*")]),
+                                  "ReconnectKt"], text=True, capture_output=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_unexpected_xserver_disconnect_recovers_without_reviving_a_stopped_desktop(self):
         source = (JAVA / "ui/page/ContainerMainViewModel.kt").read_text()
         self.assertIn("OmarchyXServerRecovery.register(this, ::recoverXServer)", source)
@@ -202,6 +232,70 @@ object Log {
                                   "com.fct.tc4.RuntimeHarnessKt"], text=True, capture_output=True, timeout=30)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("Runtime audio supervision passed", run.stdout)
+
+
+RECONNECT_HARNESS = r'''
+import java.util.concurrent.CancellationException
+const val TAG = "test"
+object R { object string { const val omarchy_display_retry = 1; const val omarchy_xserver_restart_failed = 2 } }
+object App { fun getString(id: Int) = id }
+object Log { fun e(tag: String, text: String, error: Exception) {} }
+object Toast {
+    const val LENGTH_LONG = 1
+    var shown = 0
+    fun makeText(app: App, id: Int, length: Int) = this
+    fun show() { shown++ }
+}
+class Guest(val code: String = "omarchy", var xserverStarted: Boolean = true) {
+    var guestRecoveryPending = false
+    var exited = false
+    var starts = 0
+    var alive = false
+    var outcome: String = "refused"
+    val attempts = mutableListOf<Boolean>()
+    fun stopRuntime(message: Int) { exited = true }
+    fun isXSocketReady(path: String) = alive
+    suspend fun startGuestDisplay(cmd: String, restarting: Boolean): Boolean {
+        attempts += restarting
+        if (outcome == "exception") error("helper unavailable")
+        if (outcome == "cancel") throw CancellationException()
+        if (outcome == "lost") alive = false
+        return outcome == "ok" || outcome == "lost"
+    }
+    suspend fun attempt(): Boolean = run withLock@ {
+        val app = App
+        val socket = "socket"
+        val guestCommand = "desktop"
+        /* policy */
+        starts++
+        alive = true
+        xserverStarted = true
+        startDisplay()
+    }
+}
+
+suspend fun main() {
+    for (outcome in listOf("refused", "exception", "lost", "cancel")) {
+        val guest = Guest()
+        guest.outcome = outcome
+        val shown = Toast.shown
+        try {
+            check(!guest.attempt() && outcome != "cancel")
+            check(Toast.shown == shown + 1)
+        } catch (cancel: CancellationException) {
+            check(outcome == "cancel")
+        }
+        check(!guest.exited && guest.guestRecoveryPending)
+        guest.outcome = "ok"
+        check(guest.attempt() && !guest.guestRecoveryPending)
+        check(guest.attempt() && guest.attempts == listOf(true, true))
+        check(guest.starts == if (outcome == "lost") 2 else 1)
+    }
+    for (guest in listOf(Guest(xserverStarted = false), Guest("other"))) {
+        check(!guest.attempt() && guest.exited && !guest.guestRecoveryPending)
+    }
+}
+'''
 
 
 AUDIO_HARNESS = r'''package com.fct.tc4
