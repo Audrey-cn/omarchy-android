@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -207,7 +208,18 @@ def packages():
 
 
 def safe_directory():
-    return not any(p.is_symlink() for p in (APPS, *APPS.parents)) and (not APPS.exists() or APPS.is_dir())
+    try:
+        for path in (APPS, *APPS.parents):
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(mode):
+                return False
+        return True
+    except OSError:
+        # An unreadable directory cannot prove ownership of a shortcut.
+        return False
 
 
 def launcher(name):

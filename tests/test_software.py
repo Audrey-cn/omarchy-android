@@ -49,6 +49,19 @@ class SoftwareTests(unittest.TestCase):
             adapter=lambda name: True, input=self.prompt,
         ))
 
+    def test_unreadable_launcher_directory_only_disables_shortcut_actions(self):
+        real = Path.lstat
+        def denied(path, *args, **kwargs):
+            if path == self.apps:
+                raise PermissionError
+            return real(path, *args, **kwargs)
+        with patch.object(Path, "lstat", denied):
+            menu = self.m["available"]()
+        self.assertIn("install.style.theme", menu)
+        for route in ("install.webapp", "remove.webapp", "install.tui", "remove.tui"):
+            self.assertNotIn(route, menu)
+        self.command.assert_not_called()
+
     def install(self, name, extra="", status="install ok installed", version="1"):
         with self.status.open("a") as out:
             out.write(f"Package: {name}\nStatus: {status}\nArchitecture: arm64\nVersion: {version}\n{extra}\n")

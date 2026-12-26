@@ -843,9 +843,9 @@ def desktop_languages():
 
 def _preference(name):
     path = Path(CONFIG_DIR) / "omarchy" / name
-    if linked_config(path) or not path.is_file():
-        return ""
     try:
+        if linked_config(path) or not path.is_file():
+            return ""
         return path.read_text(encoding="utf-8").strip()
     except (OSError, ValueError):
         return ""

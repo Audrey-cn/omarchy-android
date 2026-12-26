@@ -66,6 +66,14 @@ class DesktopPreferences(unittest.TestCase):
         path.chmod(0o755)
         return path
 
+    def test_denied_preference_lookup_uses_available_locale_without_writing(self):
+        language = self.prefs / "desktop-language"
+        language.write_text("en")
+        with patch.object(Path, "is_file", side_effect=PermissionError):
+            self.assertEqual(self.engine.desktop_language(), "zh-CN")
+            self.assertEqual(self.engine.desktop_font(), "")
+        self.assertEqual(language.read_text(), "en")
+
     def stock_files(self):
         _, rendered = self.engine.render_styles("tokyo-night")
         # Identical output captured for this palette and 30px inset from
