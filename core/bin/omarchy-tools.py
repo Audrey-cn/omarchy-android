@@ -15,6 +15,7 @@ import socket
 import struct
 import runpy
 import zipfile
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import signal
 import subprocess
 import sys
@@ -182,8 +183,8 @@ def prompt_text(prompt, accept, example=""):
         entry.set_placeholder_text(example)
         entry.set_width_chars(32)
         entry.set_max_length(200)
-        entry.set_activates_default(True)
-        dialog.set_default_response(Gtk.ResponseType.OK)
+        # Sway + Gtk can leave the default button unfocused after IME input.
+        entry.connect("activate", lambda *_: dialog.response(Gtk.ResponseType.OK))
         dialog.get_content_area().pack_start(entry, True, True, 12)
         style_dialog(dialog, entry)
         dialog.show_all()
@@ -211,6 +212,17 @@ def select_file(title, folder=False):
         dialog.destroy()
 
 
+def reminder_zone(env):
+    # Sway can outlive a change to the desktop's regional settings.
+    name = env.get("TZ")
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ValueError, ZoneInfoNotFoundError):
+            pass  # Legacy TZ strings still use the process's local clock.
+    return None
+
+
 def delay_seconds(text, now):
     duration = re.fullmatch(r"([1-9][0-9]{0,4})(m|h|d)?", text.lower())
     if duration:
@@ -222,7 +234,9 @@ def delay_seconds(text, now):
         then = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if then <= now:
             then += dt.timedelta(days=1)
-        return int(then.timestamp() - now.timestamp())
+        # The stored deadline has whole-second precision. Truncating the
+        # difference instead would turn 18:30 into 18:29:59.
+        return int(then.timestamp()) - int(now.timestamp())
     raise ValueError("Invalid time")
 
 
@@ -355,13 +369,15 @@ class Tools:
 
     def reminder(self, choice):
         tr = self.tr
+        zone = reminder_zone(self.env)
         records = reminders()
         if choice == "set":
             raw = prompt_text(tr("提醒时间（分钟、小时或时刻）", "Delay or local time"), tr("下一步", "Next"), "15m / 2h / 18:30")
             if not raw:
                 return
             try:
-                when = int(time.time()) + delay_seconds(raw, dt.datetime.now())
+                now = dt.datetime.fromtimestamp(time.time(), zone)
+                when = int(now.timestamp()) + delay_seconds(raw, now)
             except ValueError:
                 return self.info(tr("请输入 1 分钟至 31 天，或 24 小时制时刻", "Use 1m to 31d or a 24-hour time"))
             message = prompt_text(tr("提醒内容", "Reminder"), tr("保存", "Save"))
@@ -371,7 +387,7 @@ class Tools:
             path = private_dir(STATE) / ("reminder-" + secrets.token_hex(12) + ".json")
             save_new(path, json.dumps(item, ensure_ascii=False).encode())
             schedule(path, self.env)
-            self.info(dt.datetime.fromtimestamp(when).strftime("%m-%d %H:%M") +
+            self.info(dt.datetime.fromtimestamp(when, zone).strftime("%m-%d %H:%M") +
                       tr(" · 需桌面运行", " · Desktop must be running"))
         elif not records:
             self.info(tr("没有待办提醒", "No pending reminders"))
@@ -379,7 +395,7 @@ class Tools:
             rows = []
             for path, item in records:
                 schedule(path, self.env)
-                rows.append(dt.datetime.fromtimestamp(item["when"]).strftime("%m-%d %H:%M  ") + item["text"])
+                rows.append(dt.datetime.fromtimestamp(item["when"], zone).strftime("%m-%d %H:%M  ") + item["text"])
             self.pick(tr("提醒", "Reminders"), rows, 510, min(440, 108 + 40 * len(rows)))
         elif self.confirm(tr("清空已列入的提醒？", "Clear all pending reminders?"), tr("清空", "Clear")):
             for path, item in records:
@@ -593,7 +609,7 @@ class Tools:
             if not temp.is_file() or not temp.stat().st_size:
                 raise ValueError("Empty result")
             temp.chmod(0o600)
-            os.link(temp, target)
+            runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-noble.py")))["publish_new"](temp, target)
         self.info("~/" + str(target.relative_to(HOME)))
 
     def speed_test(self, kind):
@@ -736,7 +752,7 @@ class Tools:
                 if code not in (0, 255) or not temp.is_file() or not temp.stat().st_size:
                     return self.info(tr("录制失败，请检查 X11、音频权限和 FFmpeg", "Check X11, audio permissions and FFmpeg"))
                 temp.chmod(0o600)
-                os.link(temp, target)
+                runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-noble.py")))["publish_new"](temp, target)
         self.info("~/" + str(target.relative_to(HOME)))
 
 
@@ -1010,6 +1026,7 @@ def show_qr(tools):
         dialog.add_button(tr("关闭", "Close"), Gtk.ResponseType.CLOSE)
         image = Gtk.Image.new_from_pixbuf(pixbuf.scale_simple(n, n, GdkPixbuf.InterpType.NEAREST))
         dialog.get_content_area().add(image)
+        style_dialog(dialog, grid=True)
         dialog.show_all()
         dialog.run()
     finally:

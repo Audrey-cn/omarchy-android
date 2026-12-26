@@ -367,3 +367,36 @@ def update_clone(folder):
     if git("status","--porcelain","--ignored","--untracked-files=all"):
         raise ValueError("Local changes left unchanged")
     git("merge","--ff-only",target)
+
+
+def publish_new(staged, target):
+    """Publish a new file in the staging filesystem, without PRoot hard links.
+
+    With --link2symlink a hard link would depend on a hidden file in the
+    temporary directory. Reserve the unused name exclusively and atomically
+    replace our own empty file. Never truncate a pre-existing destination.
+    """
+    with staged.open("rb") as source:
+        os.fsync(source.fileno())
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        owner = os.fstat(fd)
+
+        def reserved():
+            try:
+                current = target.lstat()
+                return (os.path.samestat(current, owner) and current.st_size == 0
+                        and current.st_nlink == 1 and current.st_mtime_ns == owner.st_mtime_ns)
+            except OSError:
+                return False
+
+        if not reserved():
+            raise ValueError("Destination changed")
+        try:
+            staged.replace(target)
+        except OSError:
+            if reserved():
+                target.unlink()
+            raise
+    finally:
+        os.close(fd)

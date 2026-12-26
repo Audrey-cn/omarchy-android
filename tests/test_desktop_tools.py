@@ -360,6 +360,28 @@ class ToolsTest(unittest.TestCase):
             notify.assert_called_once()
         self.assertFalse(file.exists())
 
+    def test_reminder_uses_desktop_zone_and_preserves_the_requested_minute(self):
+        self.ui.env["TZ"] = "Asia/Shanghai"
+        now = dt.datetime(2026, 12, 27, 5, 20, 30, 650000, tzinfo=dt.timezone.utc)
+        expected = dt.datetime(2026, 12, 27, 10, 30, tzinfo=dt.timezone.utc)
+        with patch.object(tools.time, "time", return_value=now.timestamp()), \
+                patch.object(tools, "prompt_text", side_effect=["18:30", "check"]):
+            self.ui.reminder("set")
+        self.assertEqual(tools.reminders()[0][1]["when"], int(expected.timestamp()))
+        self.assertIn("12-27 18:30", self.menu["wofi_pick"].call_args.args[1][0])
+        self.ui.env["TZ"] = "UTC"
+        self.ui.reminder("show")
+        self.assertEqual(self.menu["wofi_pick"].call_args.args[1], ["12-27 10:30  check"])
+        self.assertEqual(tools.reminders()[0][1]["when"], int(expected.timestamp()))
+
+    def test_reminder_rollover_fractional_second_and_elapsed_duration(self):
+        zone = tools.reminder_zone({"TZ": "Asia/Shanghai"})
+        now = dt.datetime(2026, 12, 27, 23, 59, 59, 999999, tzinfo=zone)
+        self.assertEqual(tools.delay_seconds("0:00", now), 1)
+        self.assertEqual(tools.delay_seconds("5m", now), 300)
+        self.assertIsNone(tools.reminder_zone({}))
+        self.assertIsNone(tools.reminder_zone({"TZ": "/unrecognized"}))
+
     def test_history_requires_manual_action_and_retains_multiline_text(self):
         self.menu["wofi_pick"].side_effect = ["Save current text on this device", "Cancel"]
         self.ui.clipboard_history()

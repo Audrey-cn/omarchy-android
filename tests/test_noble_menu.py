@@ -120,3 +120,29 @@ class NobleMenu(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.n["update_clone"](folder/"test")
             self.assertEqual(run.call_count,1)
+
+    def test_publish_no_link_clobber_or_orphan_under_proot(self):
+        parent = self.root/"stage"
+        parent.mkdir()
+        source, target = parent/"desktop", self.root/"result"
+        source.write_bytes(b"new")
+        publish = self.n["publish_new"]
+        with patch("os.link", side_effect=AssertionError("PRoot would create a dangling alias")):
+            target.write_bytes(b"owner")
+            with self.assertRaises(FileExistsError):
+                publish(source,target)
+            self.assertEqual(target.read_bytes(),b"owner")
+            target.unlink()
+            target.symlink_to(self.root/"other")
+            with self.assertRaises(FileExistsError):
+                publish(source,target)
+            self.assertTrue(target.is_symlink())
+            target.unlink()
+            with patch.object(Path,"replace",side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    publish(source,target)
+                self.assertFalse(target.exists())
+            publish(source,target)
+            parent.rmdir()
+            self.assertFalse(target.is_symlink())
+            self.assertEqual(target.read_bytes(),b"new")

@@ -636,7 +636,9 @@ def navigate_menu(route="root"):
         if route != "root":
             rows.append(back)
         width = 520 if route == "trigger.capture.screenrecord" else (440 if any(len(r) > 24 for r in rows) else 300)
-        title = display_label(route, model.menu, model.zh, title=True)
+        title = model.extras.get(route) or display_label(route, model.menu, model.zh, title=True)
+        if route in ("update.hardware", "update.process", "update.config"):
+            title = display_label(route, model.menu, model.zh)
         answer = wofi_pick(title.rstrip("….") + "…", rows, width, min(470, 86 + len(rows) * 38))
         if answer == back and route != "root":
             route = route.rpartition(".")[0] or "root"

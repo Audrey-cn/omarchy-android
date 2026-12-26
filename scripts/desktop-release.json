@@ -1,4 +1,4 @@
 {
-  "version": "1.0.41",
-  "changes": "Add Ubuntu guest network and download choices, Waybar widgets, desktop appearance and sharing controls, session-scoped Android prompts, plain text editing and managed ARM64 software."
+  "version": "1.0.42",
+  "changes": "Add Ubuntu guest network and download choices, Waybar widgets, desktop appearance and sharing controls, session-scoped Android prompts, plain text editing and managed ARM64 software. Save new files without temporary hard links under PRoot."
 }

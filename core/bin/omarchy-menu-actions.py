@@ -139,7 +139,7 @@ def init_tmux(menu):
     with tempfile.TemporaryDirectory(dir=target.parent) as stage:
         path = Path(stage) / "tmux.conf"
         path.write_text(text)
-        os.link(path, target)  # Atomic, fails if the user created a file while the menu was open.
+        runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-noble.py")))["publish_new"](path, target)
 
 
 def android_filter():

@@ -50,7 +50,7 @@ def save_text(path, original, text):
         if snapshot(path) != original:
             raise ValueError("File changed on disk")
         if original is None:
-            os.link(staged, path)  # Never overwrite another file from Save As.
+            runpy.run_path(str(Path(__file__).resolve().with_name("omarchy-noble.py")))["publish_new"](staged, path)
         else:
             staged.replace(path)
 
