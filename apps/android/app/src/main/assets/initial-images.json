@@ -2,6 +2,20 @@
   "images": [
     {
       "abi": "arm64-v8a",
+      "bytes": 937166334,
+      "componentSourceSha": "0af829eedf10d323536fcb86e9882c30414eac2e",
+      "id": "desktop-ubuntu24-0af829eedf10",
+      "minAppVersionCode": 64,
+      "name": "Ubuntu 24.04 · Omarchy 0af829eedf10",
+      "sha256": "9004a79b2fb613c943d633767e8866cb53f8ae7f08c87c94d9fd4037d9a25877",
+      "sourceSha": "0af829eedf10d323536fcb86e9882c30414eac2e",
+      "unpackedBytes": 2974191614,
+      "urls": [
+        "https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-0af829eedf10/rootfs.tar.zst"
+      ]
+    },
+    {
+      "abi": "arm64-v8a",
       "bytes": 933708481,
       "componentSourceSha": "6c8d51b24f4c657328692d0fad7cb21090bf23a3",
       "id": "desktop-ubuntu24-6c8d51b24f4c",

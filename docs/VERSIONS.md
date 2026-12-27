@@ -30,16 +30,11 @@
 
 ## Omarchy Android 测试版本与签名
 
-`apps/android/version.properties` 是版本参数的唯一来源，`scripts/android-build.py` 共用于本地 Gradle、壳 APK 和一体 APK：
+正式构建使用 `apps/android/version.properties` 中成对声明的 `releaseVersionName` 与 `releaseVersionCode`。同步更新 `apps/android/app/build.gradle.kts` 中的本地默认值。1.0.8 对应 108，超过上一版 1.0.7 的 107。两个字段都省略时才启用基于 Git 提交数和源码摘要的开发版本规则。完整构建需要保留 Git 历史。
 
-- `versionCode = versionCodeBase + git rev-list --count HEAD`，初始 base 为 1。正常追加或合并主线提交时递增，同一提交重复构建和两种 APK 得到相同 code。
-- `versionName = 1.0.<versionCode>-test.g<12位源码SHA>`。数字前缀也递增，兼容应用内现有的数字版本比较。工作区有未提交更改加 `.dirty`；临时签名再加 `.temporary`。
-- CI 必须完整 checkout（`fetch-depth: 0`）；浅克隆直接报错。发布过 APK 的主线不能改写历史或降低 base。如必须重建历史，先把 base 提升到新 code 超过所有已发布值再构建。
-- 本地构建需要 Python 3 与完整 Git 历史。导出的无 Git 源码只有在明确提供 `OMARCHY_ANDROID_VERSION_CODE`、`OMARCHY_ANDROID_VERSION_NAME`、`OMARCHY_ANDROID_SOURCE_SHA` 三项构建元数据时才可构建。
+主仓 `main` 推送和手动构建使用持续签名，签名材料缺失会终止构建。PR、其他分支和 fork 使用临时签名，显式版本号可能与主线相同。请用 Actions 附件名、`build-metadata.json` 的签名模式、实际证书摘要和 `upgradeable` 字段核对升级资格。临时签名包不可用于正式覆盖升级。
 
-`Audrey-cn/omarchy-android` 主仓 `main` 的 push 和手动构建使用同一持续测试签名，缺失或错误的 secret 立即失败。PR（包括同仓 PR）一律使用临时 debug 签名，不解码持续密钥；附件名带 `-temporary-pr`，版本名带 `.temporary`。其他分支或 fork 手动构建也只得到标明 `temporary-local` 的临时签名。临时包不承诺能覆盖任何其他构建。
-
-Gradle 在 runner 内读取加密 PKCS12 和密码环境变量，完成后删除临时密钥文件。附件只包含 APK 和 `build-metadata.json`，后者记录版本、完整源码 SHA、签名模式与实际 APK 公开证书 SHA-256。上传前用 Android `apksigner` 验证签名、比对持续证书，用 `aapt` 比对实际包名与版本；只有验证成功的持续签名包才记录 `upgradeable: true`。它表示今后同签名及版本递增的更新路径，不代表已验收所有容器数据迁移。项目及新增构建工具仍遵循 GPL-3.0-or-later。
+发布前用 `scripts/android-build.py verify` 核对安装包中的包名、版本、在线安装资源、签名与非调试属性，再将实际证书与上一版正式包的证书比对。使用独立验收包测试安装和数据保留。验收包与正式版的应用标识不同。
 
 Android 覆盖安装要求签名身份一致，版本号也必须正确管理，参见 [Android 签名说明](https://developer.android.com/studio/publish/app-signing)和[版本说明](https://developer.android.com/studio/publish/versioning)。旧云包使用每次 runner 随机生成的 debug key，**首次切换到本持续密钥仍需一次备份、卸载/安装及恢复**；更换版本号不能绕过签名验证。从稳定签名建立后再验收连续两版覆盖安装，不能声称旧临时包已经支持直接升级。
 

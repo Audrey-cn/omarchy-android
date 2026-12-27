@@ -8,7 +8,7 @@
 Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a href="docs/reports/device-evidence.md">earlier Redmi K90 Pro Max test</a> recorded SSH and a tunneled VNC handshake on Android 17.</p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7"><img src="https://img.shields.io/badge/APK-v1.0.7-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.7"></a>
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8"><img src="https://img.shields.io/badge/APK-v1.0.8-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.8"></a>
   <img src="https://img.shields.io/badge/Android-ARM64_Rootless-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 Rootless">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/Companion-Oria_Pocket_Server-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="Companion: Oria Pocket Server"></a>
@@ -18,7 +18,7 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a
 <p><strong>English</strong> | <a href="README.zh-CN.md"><strong>简体中文</strong></a></p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7"><strong>Get the APK</strong></a> ·
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8"><strong>Get the APK</strong></a> ·
   <a href="#-real-device-showcase">Showcase</a> ·
   <a href="#-pocket-server--oria">Pocket Server × Oria</a> ·
   <a href="#-how-omarchy-android-is-different">Why Omarchy</a> ·
@@ -33,11 +33,13 @@ Use a touchscreen or keyboard on the phone, or connect from Oria over SSH. An <a
 
 ## ⚡ Quick Start
 
-**Rootless app** · You need an ARM64 Android device (Android 9 or newer). Allow about 4.5 GB for online installation, or about 5.4 GB if importing a local archive and retaining the original on the phone. Download time depends on your connection.
+**Rootless app** · You need an ARM64 Android device (Android 9 or newer). Allow about 4.45 GB for online installation, or about 5.39 GB if importing a local archive and retaining the original on the phone. Download time depends on your connection.
 
-1. Get `OmarchyAndroid-v1.0.7-arm64.apk` from the [v1.0.7 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7). Install and open the app. The app includes the display and PRoot runtime. You can skip Termux.
-2. Refresh the [image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images), choose a compatible Ubuntu image, then tap **Download and install desktop**. You can pause, resume or import a matching `rootfs.tar.zst`.
+1. Get `OmarchyAndroid-v1.0.8-arm64.apk` from the [v1.0.8 release](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8). Install and open the app. The app includes the display and PRoot runtime. You can skip Termux.
+2. Refresh the [image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images), confirm `desktop-ubuntu24-0af829eedf10`, then tap **Download and install desktop**. You can pause, resume or import a matching `rootfs.tar.zst`.
 3. Tap **Launch desktop**. Look for the Sway desktop and top bar, then try the floating keyboard or press `Super + Space` to open the app grid.
+
+**Existing installations**　Install the signed APK over the existing app. Keep your Ubuntu guest and update the [desktop component](docs/component-updates.md) from its Update Center. Save your work before using [system backup and recovery](docs/system-recovery.md) for Ubuntu package upgrades.
 
 [Installation and updates](docs/initial-install.md#english) · [Device tests](docs/reports/device-evidence.md) · [Rooted chroot route](docs/root-chroot.md) · [Optional remote access](docs/always-on-home-server.md#english) · [Community testing protocol and compatibility matrix](docs/device-compatibility-testing.md)
 
@@ -164,10 +166,10 @@ flowchart TD
 
 | Component | Baseline | Update Channel |
 | :--- | :--- | :--- |
-| **Android app** | [v1.0.7](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7) (`versionCode 107`) | Install over the existing signed app. Uninstalling removes its private data. |
+| **Android app** | [v1.0.8](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8) (`versionCode 108`) | Install over the existing signed app. Uninstalling removes its private data. |
 | **Initial Ubuntu image** | [Image catalog](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | For new installs. Check the image ID in the app. Refreshing the catalog leaves an installed desktop unchanged. |
-| **Desktop components** | [desktop-v1.0.35](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.35) | Check the installed version in the guest and update explicitly from the desktop Update Center. |
-| **Pocket Server** | `openssh-server`, `wayvnc`, `tailscale` | Listed in the [online image manifest](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv). [Check the launcher and configure access](docs/always-on-home-server.md#english) before use. |
+| **Desktop components** | [desktop-v1.0.42](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.42) | Check the installed version in the guest and update explicitly from the desktop Update Center. |
+| **Pocket Server** | `openssh-server`, `wayvnc`, `tailscale` | Listed in the [online image manifest](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-0af829eedf10/packages.tsv). [Check the launcher and configure access](docs/always-on-home-server.md#english) before use. |
 | **Chromium / Playwright** | **128.0.6613.18** | Pinned for verified PRoot compatibility; Mozilla Firefox DEB + `ffmpeg` preinstalled. |
 | **Hermes Desktop** | **2026.9.7-7** | Reviewed upstream ARM64 build with fingerprinted onboarding, PTY &amp; venv repairs. |
 | **Ubuntu Base** | **24.04 LTS ARM64** | Standard `apt` updates inside the guest. |

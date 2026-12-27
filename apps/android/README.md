@@ -32,8 +32,8 @@
 
 ## 快速上手
 
-1. 安装已通过 K20 验证的 [v1.0.72-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.72-test) APK（仅支持 `arm64-v8a` 设备，以 Release 实际附件为准）。
-2. 使用新版本时，首次打开选择初始镜像并点击“下载并安装桌面”，或选择对应版本后“从本地镜像安装”。下载可暂停，重新打开 App 后可继续；校验、解压和初次启动所需时间取决于设备与网络。
+1. 在 ARM64 设备上安装 [v1.0.8 APK](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8)。已有用户用同签名 APK 覆盖升级，保留数据，另行[更新桌面](../../docs/component-updates.md)。
+2. 全新安装时，选择 `desktop-ubuntu24-0af829eedf10` 并点击“下载并安装桌面”，或选择对应版本后“从本地镜像安装”。下载可暂停，重新打开 App 后可继续；校验、解压和初次启动所需时间取决于设备与网络。
 3. 安装完成后点击“启动桌面”，桌面就绪后显示可跳过的 4 步交互引导。没有兼容镜像条目时，先等待镜像发布或更新 App；详细步骤见[首次安装与更新](../../docs/initial-install.md)。
 4. 可搭配 **豆包输入法**（可在引导页或控制中心检测/下载），点击悬浮手柄话筒即可用中文/语音在 Linux 终端与应用内输入。
 
