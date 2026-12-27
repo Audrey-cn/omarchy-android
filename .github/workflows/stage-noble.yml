@@ -1,0 +1,49 @@
+name: Verify and stage Noble image from 0af829e
+on:
+  push:
+    branches: [release/verify-noble-0af829e]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  media:
+    if: github.repository == 'Audrey-cn/omarchy-android'
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE: 0af829eedf10d323536fcb86e9882c30414eac2e
+      TAG: desktop-ubuntu24-0af829eedf10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download pinned Actions archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fetch() {
+            mkdir "$1"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"
+            echo "$3  $1.zip" | sha256sum -c -
+            unzip -q "$1.zip" -d "$1"
+          }
+          fetch image 17933652071 390102df13a35b04733c53aed64d05adcf243f6cbe361ed95f540a24bcf2510b
+          fetch desktop 17933615967 310ea509a12278a874d60c1fcd6da5ebf18a81bec262d36a129b1c1665870569
+          mkdir metadata
+          find image -type f ! -name rootfs.tar.zst -exec cp {} metadata/ \;
+      - name: Verify rootfs, desktop payload and provenance
+        run: |
+          python3 -m venv "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify/bin/pip" install zstandard==0.26.0
+          "$RUNNER_TEMP/verify/bin/python" scripts/verify-noble-media.py image desktop "$SOURCE" | tee metadata/verification.json
+          jq -e '.result == "PASS"' metadata/verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verified-media-receipts
+          path: metadata/
+      - name: Upload verified media to an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --draft --prerelease --latest=false --target "$SOURCE" --title "Omarchy Ubuntu 24.04 · 0af829eedf10" --notes "Verified Ubuntu 24.04 ARM64 installation media with desktop 1.0.42." image/*
