@@ -14,7 +14,7 @@ Android 项目通过 Git subtree 导入，保留原仓提交历史；这不是�
 
 `build-android.yml` 支持匹配路径的 main push、面向 main 的 PR 和手动 dispatch。`build-container.yml` 仅手动触发，避免频繁 App 变更重建整个系统。feature 分支单独 push 不会触发 main 的 push 过滤；手动 dispatch 需要工作流先在默认分支注册，再选择目标分支。
 
-当前公开 App 为 [v1.0.79-test](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.79-test)，推荐镜像为 [desktop-ubuntu24-91a120142609](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-ubuntu24-91a120142609)。在线目录保留首个镜像作为历史选项。工作流、产物摘要与 K20 证据见[本轮交付记录](reports/update-maintenance-k20-20261124.md)。
+[当前安装与更新说明](initial-install.md)列出 APK、桌面组件和推荐镜像。随包目录保留历史镜像，旧版的工作流、摘要与 K20 记录见[历史交付记录](reports/update-maintenance-k20-20261124.md)。
 
 ## 构建与验证 guest 组件
 
@@ -52,7 +52,7 @@ App 普通启动不再调用旧的 guest 受管文件同步。已有桌面脚本
 1. ARM64 job 从干净 Ubuntu 24.04 基础构建 rootfs，通过 `scripts/stage-core.sh` 装入本次 checkout 的 `core/`，安装桌面依赖与配套浏览器。
 2. 容器配置来自 `apps/android/container/omarchy.tiny.yaml`。镜像记录源码提交、软件清单和许可，不使用手机系统或个人备份作构建输入。
 3. `scripts/prepare-initial-image.py` 生成 `rootfs.tar.zst`、`image.json`、`catalog.json`、`SHA256SUMS` 与来源/许可附件，artifact 为 `initial-desktop-image-<完整提交 SHA>`。
-4. 仅主仓可信 main 的手动构建执行发布：版本标签为 `desktop-ubuntu24-<sha12>`，设置 prerelease 和 `latest=false`，不抢占 App 更新入口。
+4. 手动构建默认只上传 Actions 附件。若在主仓 `main` 显式选择 `publish=true`，验证通过后会公开版本化镜像 `desktop-ubuntu24-<sha12>`，标记为预发布且 `latest=false`。线上目录需要单独切换。
 
 镜像与 APK 分开发行，不再生成 `OmarchyAndroid-AllInOne-apk`。初装镜像低频汇总已验证的 `core/` 与组件修正；已有用户不会因安装新 APK 自动取得这些 guest 文件修正，也不会因镜像重发而重装系统。已有环境从独立组件包与显式更新入口收取桌面修正；Ubuntu APT 保留现有软件源，个人配置继续由 guest 持有。验收要求见[更新维护清单](discussions/2026-11-23-update-maintenance.md)。
 

@@ -50,10 +50,19 @@ class InitialDownloadUiTests(unittest.TestCase):
     def test_bundled_catalog_includes_current_image_before_the_root_installer_fallback(self):
         images = json.loads((MAIN / "assets/initial-images.json").read_text())["images"]
         current = images[0]
-        self.assertEqual(current["id"], "desktop-ubuntu24-6c8d51b24f4c")
-        self.assertEqual(current["bytes"], 933708481)
-        self.assertEqual(current["sha256"], "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c")
-        self.assertIn("desktop-ubuntu24-e55030353df6", [image["id"] for image in images[1:]])
+        self.assertEqual(current["id"], "desktop-ubuntu24-0af829eedf10")
+        self.assertEqual(current["bytes"], 937166334)
+        self.assertEqual(current["unpackedBytes"], 2974191614)
+        self.assertEqual(current["sha256"], "9004a79b2fb613c943d633767e8866cb53f8ae7f08c87c94d9fd4037d9a25877")
+        self.assertEqual(current["sourceSha"], "0af829eedf10d323536fcb86e9882c30414eac2e")
+        self.assertEqual(current["componentSourceSha"], current["sourceSha"])
+        self.assertIn("/" + current["id"] + "/rootfs.tar.zst", current["urls"][0])
+        self.assertEqual(len({item["id"] for item in images}), len(images))
+        previous = images[1]
+        self.assertEqual(previous["id"], "desktop-ubuntu24-6c8d51b24f4c")
+        self.assertEqual(previous["bytes"], 933708481)
+        self.assertEqual(previous["sha256"], "9702d76bfb57b78978be256015e8416c4ee4db63df543323c6074733cf77b29c")
+        self.assertIn("desktop-ubuntu24-e55030353df6", [image["id"] for image in images[2:]])
 
     def test_cached_and_online_catalogs_both_keep_offline_entries(self):
         source = (JAVA / "install/InitialImageRepository.kt").read_text()

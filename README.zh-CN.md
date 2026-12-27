@@ -8,7 +8,7 @@
 在手机上用触屏或键盘操作，也可以从 Oria 远程连接。<a href="docs/reports/device-evidence.md">早期 Redmi K90 Pro Max 真机记录</a>显示，Android 17 上曾完成跨网 SSH 连接和隧道内的 VNC 握手。</p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7"><img src="https://img.shields.io/badge/APK-v1.0.7-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.7"></a>
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8"><img src="https://img.shields.io/badge/APK-v1.0.8-4E73C8?style=flat-square&amp;labelColor=1A2030" alt="APK v1.0.8"></a>
   <img src="https://img.shields.io/badge/Android-ARM64_%E5%85%8D_Root-2E7D5B?style=flat-square&amp;labelColor=1A2030" alt="Android ARM64 免 Root">
   <img src="https://img.shields.io/badge/Ubuntu-24.04_%2B_Sway_Wayland-B5542E?style=flat-square&amp;labelColor=1A2030" alt="Ubuntu 24.04 + Sway Wayland">
   <a href="https://github.com/Audrey-cn/Oria"><img src="https://img.shields.io/badge/%E5%8D%8F%E5%90%8C%E9%A1%B9%E7%9B%AE-Oria_%E5%8F%A3%E8%A2%8B%E6%9C%8D%E5%8A%A1%E5%99%A8-6C5B8B?style=flat-square&amp;labelColor=1A2030" alt="协同项目：Oria 口袋服务器"></a>
@@ -18,7 +18,7 @@
 <p><a href="README.md"><strong>English</strong></a> | <strong>简体中文</strong></p>
 
 <p>
-  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7"><strong>下载正式 APK</strong></a> ·
+  <a href="https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8"><strong>下载正式 APK</strong></a> ·
   <a href="#-真机实拍展示">实机展示</a> ·
   <a href="#-口袋服务器--oria">口袋服务器 × Oria</a> ·
   <a href="#-为什么选择-omarchy-android">核心差异</a> ·
@@ -33,11 +33,13 @@
 
 ## ⚡ 快速上手
 
-**免 Root 一体 App** · 适用于 Android 9 及以上的 ARM64 手机或平板。当前镜像在线安装约需 4.5 GB。若从手机存储导入并保留下载原件，共预留约 5.4 GB。下载时间取决于网络。
+**免 Root 一体 App** · 适用于 Android 9 及以上的 ARM64 手机或平板。当前镜像在线安装约需 4.45 GB。若从手机存储导入并保留下载原件，共预留约 5.39 GB。下载时间取决于网络。
 
-1. 到 [v1.0.7 正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7) 下载 `OmarchyAndroid-v1.0.7-arm64.apk`，安装并打开。App 已内置显示组件和 PRoot，无需另装 Termux。
-2. 刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)，选择兼容的 Ubuntu 镜像，点击**下载并安装桌面**。支持暂停续传，也可以导入匹配的 `rootfs.tar.zst`。
+1. 到 [v1.0.8 正式发布页](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8) 下载 `OmarchyAndroid-v1.0.8-arm64.apk`，安装并打开。App 已内置显示组件和 PRoot，无需另装 Termux。
+2. 刷新[镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images)，确认选择 `desktop-ubuntu24-0af829eedf10`，点击**下载并安装桌面**。支持暂停续传，也可以导入匹配的 `rootfs.tar.zst`。
 3. 点击**启动桌面**。看到 Sway 桌面和顶栏后，试用悬浮键盘，或按 `Super + Space` 打开应用网格。
+
+**已有桌面**　用同签名 APK 覆盖升级，保留原容器。在 Ubuntu 的更新中心单独升级[桌面组件](docs/component-updates.md)。要升级 Ubuntu 系统包，先保存工作，再使用应用内的[备份与回滚](docs/system-recovery.md)。无需重装镜像。
 
 [安装与更新](docs/initial-install.md#新用户首次安装) · [真机记录](docs/reports/device-evidence.md) · [已 Root 设备的 chroot 路线](docs/root-chroot.md) · [可选的远程连接](docs/always-on-home-server.md#简体中文) · [社区共测流程与兼容性矩阵](docs/device-compatibility-testing.md)
 
@@ -164,10 +166,10 @@ flowchart TD
 
 | 模块 | 当前基线 | 更新策略 |
 | :--- | :--- | :--- |
-| **一体 App** | [v1.0.7](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.7)（`versionCode 107`） | 使用同签名 APK 覆盖升级。卸载会移除应用私有数据。 |
+| **一体 App** | [v1.0.8](https://github.com/Audrey-cn/omarchy-android/releases/tag/v1.0.8)（`versionCode 108`） | 使用同签名 APK 覆盖升级。卸载会移除应用私有数据。 |
 | **初装 Ubuntu 镜像** | [镜像目录](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-images) | 首次安装时在 App 内确认镜像 ID。刷新目录不会更新已有桌面。 |
-| **桌面组件** | [desktop-v1.0.35](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.35) | 在 Ubuntu 内检查已装版本，按需从桌面更新中心升级。 |
-| **口袋服务器** | `openssh-server`、`wayvnc`、`tailscale` | [在线镜像的包清单](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-6c8d51b24f4c/packages.tsv)列出这三个工具。使用前请[检查启动器并配置认证](docs/always-on-home-server.md#简体中文)。 |
+| **桌面组件** | [desktop-v1.0.42](https://github.com/Audrey-cn/omarchy-android/releases/tag/desktop-v1.0.42) | 在 Ubuntu 内检查已装版本，按需从桌面更新中心升级。 |
+| **口袋服务器** | `openssh-server`、`wayvnc`、`tailscale` | [在线镜像的包清单](https://github.com/Audrey-cn/omarchy-android/releases/download/desktop-ubuntu24-0af829eedf10/packages.tsv)列出这三个工具。使用前请[检查启动器并配置认证](docs/always-on-home-server.md#简体中文)。 |
 | **Chromium / Playwright** | **128.0.6613.18** | 固定兼容基线；日常网页与视频默认预装 Mozilla Firefox DEB + `ffmpeg`。 |
 | **Hermes Desktop** | **2026.9.7-7** | 审核定版上游 ARM64 包，自动配套引导、PTY 与 venv 自愈。 |
 | **Ubuntu 系统底座** | **24.04 LTS ARM64** | 直接在容器内通过标准 `apt` 维护系统软件包。 |
